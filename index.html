@@ -312,6 +312,7 @@ button{cursor:pointer}
       window.speechSynthesis.speak(u);
     }catch(e){notice.textContent='이 기기에서는 소리로 읽을 수 없습니다.'}
   }
+  var TR={name:'translate',description:'일본어 발화의 한국어 번역을 낸다.',input_schema:{type:'object',properties:{ko:{type:'string',description:'자연스러운 한국어 번역문'}},required:['ko']}};
   var NOTE={name:'annotate',description:'일본어 문장의 한글 발음과 핵심 단어 뜻을 적는다.',input_schema:{type:'object',properties:{
     yomi:{type:'string',description:'문장 전체의 한글 발음 표기'},
     words:{type:'array',items:{type:'object',properties:{ja:{type:'string',description:'문장에 나온 단어(원문 표기)'},ko:{type:'string',description:'짧은 한국어 뜻'}},required:['ja','ko']}}},required:['yomi','words']}};
@@ -340,12 +341,14 @@ button{cursor:pointer}
     if(!cfg.apiKey){card.status='error';card.error='API 키가 없습니다. 설정에서 키를 넣고 다시 번역을 눌러 주세요.';$('panel').hidden=false;render();return}
     busy=true;card.status='working';render();
     if(!card.me){if(!(card.replies&&card.replies.length))suggest(card);if(!card.yomi)annotate(card)}
-    (card.me?sayJob(card):api({max_tokens:300,
-      system:'일본어 음성 인식 텍스트를 자연스러운 한국어로 번역한다. 인식 오류(동음이의어, 끊긴 문장)는 문맥으로 보정한다. 번역문만 출력하고 설명이나 따옴표는 붙이지 않는다.',
+    (card.me?sayJob(card):api({max_tokens:600,tools:[TR],tool_choice:{type:'tool',name:'translate'},
+      system:'일본어 음성 인식 텍스트를 자연스러운 한국어로 번역한다. 인식 오류(동음이의어, 끊긴 문장)는 문맥으로 보정한다. 뜻을 보태거나 빼지 않는다.',
       messages:[{role:'user',content:context(card)+'번역할 말: '+card.ja}]
     }).then(function(data){
-      var text=(data.content||[]).filter(function(b){return b.type==='text'}).map(function(b){return b.text}).join('').trim();
-      if(!text){var fe=new Error('empty');fe.format=true;throw fe}
+      var blocks=data.content||[],text='';
+      for(var i=0;i<blocks.length;i++)if(blocks[i].type==='tool_use'&&blocks[i].input&&typeof blocks[i].input.ko==='string'){text=blocks[i].input.ko.trim();break}
+      if(!text)text=blocks.filter(function(b){return b.type==='text'}).map(function(b){return b.text}).join('').trim();
+      if(!text){var fe=new Error('empty');fe.format=true;fe.why=data.stop_reason||'';throw fe}
       card.ko=text;card.status='done';save();
     })).catch(function(e){
       card.status='error';
@@ -353,7 +356,7 @@ button{cursor:pointer}
       else if(e.status===404)card.error='모델 이름을 찾을 수 없습니다. 설정에서 모델을 확인해 주세요. ('+(cfg.model||DEFAULT_MODEL)+')';
       else if(e.status===429||e.status===529){blockedUntil=Date.now()+15000;card.error='요청이 몰렸습니다. 15초 뒤에 다시 번역을 눌러 주세요.'}
       else if(e.status)card.error='번역 실패 ('+e.status+'): '+e.message;
-      else if(e.format)card.error='번역 응답이 비어 있습니다. 다시 번역을 눌러 주세요.';
+      else if(e.format)card.error='번역 응답이 비어 있습니다. 다시 번역을 눌러 주세요.'+(e.why?' ('+e.why+')':'');
       else if((card.tries=(card.tries||0)+1)<3){card.status='waiting';card.retryIn=1200}
       else card.error='Anthropic에 연결하지 못했습니다. ('+((e&&e.name)||'')+': '+((e&&e.message)||'')+')';
     }).then(function(){busy=false;render();var d=card.retryIn||0;card.retryIn=0;kick(d)});
@@ -542,8 +545,8 @@ button{cursor:pointer}
   if(framed)notice.textContent='지금은 Claude 화면 안에서 열려 있어 마이크와 번역 연결이 막혀 있습니다. 이 파일을 https 주소(예: GitHub Pages)에 올린 뒤 그 주소를 사파리로 열어 주세요.';
   else if(!SR)notice.textContent='이 브라우저는 음성 인식을 지원하지 않습니다. 아이폰 사파리에서 열어 주세요.';
   else if(location.protocol!=='https:'&&location.hostname!=='localhost')notice.textContent='마이크는 https 주소에서만 켜집니다. 이 파일을 https 주소(예: GitHub Pages)에 올려서 열어 주세요.';
-  else if(!cfg.apiKey){notice.textContent='처음이면 설정에서 API 키를 넣어 주세요. (버전 G)';$('panel').hidden=false}
-  else notice.textContent='일본어 듣기는 상대방 말을 한국어로, 한국어로 말하기는 내 말을 일본어로 바꿉니다. (버전 G)';
+  else if(!cfg.apiKey){notice.textContent='처음이면 설정에서 API 키를 넣어 주세요. (버전 H)';$('panel').hidden=false}
+  else notice.textContent='일본어 듣기는 상대방 말을 한국어로, 한국어로 말하기는 내 말을 일본어로 바꿉니다. (버전 H)';
 })();
 </script>
 </body>
