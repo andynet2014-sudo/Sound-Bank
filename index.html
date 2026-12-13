@@ -130,6 +130,7 @@ button{cursor:pointer}
         if(Array.isArray(s.cards))cards=s.cards.filter(function(c){return c.status==='done'});
       }
     }catch(e){}
+    cfg.apiKey=String(cfg.apiKey||'').replace(/[^\x21-\x7e]/g,'');
     $('apiKey').value=cfg.apiKey;$('model').value=cfg.model||DEFAULT_MODEL;$('recOn').checked=!!cfg.recOn;
     $('situation').value=cfg.situation||'';if(cfg.tone)$('tone').value=cfg.tone;
   }
@@ -208,15 +209,19 @@ button{cursor:pointer}
       +'내 답변 말투: '+$('tone').value+'\n'
       +(hist?'이전 대화:\n'+hist+'\n':'')
       +'이번에 상대방이 한 말: '+card.ja+'\n\n'
-      +'아래 형식의 JSON 하나만 출력하라. 설명이나 코드 블록 표시는 쓰지 마라.\n'
-      +'{"ko":"자연스러운 한국어 번역","replies":[{"ja":"내가 할 수 있는 일본어 답변","yomi":"그 답변의 한글 발음 표기","ko":"답변의 한국어 뜻"}]}\n'
+      +'translate 도구로 결과를 내라. ko는 자연스러운 한국어 번역이다.\n'
       +'replies는 정확히 3개, 서로 방향이 다르게(예: 수락, 거절이나 보류, 되묻기나 추가 질문) 짧고 바로 말하기 쉬운 문장으로 써라. 상대의 말이 답이 필요 없는 내용이면 자연스러운 맞장구나 이어갈 말을 제안하라.';
   }
   function parse(text){
     var a=text.indexOf('{'),b=text.lastIndexOf('}');
     if(a<0||b<=a)throw new Error('format');
-    var v=JSON.parse(text.slice(a,b+1));
-    if(typeof v.ko!=='string')throw new Error('format');
+    return clean(JSON.parse(text.slice(a,b+1)));
+  }
+  var TOOL={name:'translate',description:'상대방의 일본어 발화를 한국어로 번역하고 내가 할 일본어 답변 3개를 제안한다.',input_schema:{type:'object',properties:{
+    ko:{type:'string',description:'자연스러운 한국어 번역'},
+    replies:{type:'array',items:{type:'object',properties:{ja:{type:'string',description:'일본어 답변'},yomi:{type:'string',description:'한글 발음 표기'},ko:{type:'string',description:'한국어 뜻'}},required:['ja','yomi','ko']}}},required:['ko','replies']}};
+  function clean(v){
+    if(!v||typeof v.ko!=='string')throw new Error('format');
     v.replies=(Array.isArray(v.replies)?v.replies:[]).filter(function(r){return r&&typeof r.ja==='string'}).slice(0,3)
       .map(function(r){return {ja:r.ja,yomi:String(r.yomi||''),ko:String(r.ko||'')}});
     return v;
@@ -230,20 +235,26 @@ button{cursor:pointer}
     busy=true;card.status='working';render();
     fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{
       'content-type':'application/json','x-api-key':cfg.apiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-      body:JSON.stringify({model:cfg.model||DEFAULT_MODEL,max_tokens:800,messages:[{role:'user',content:buildPrompt(card)}]})
+      body:JSON.stringify({model:cfg.model||DEFAULT_MODEL,max_tokens:1200,tools:[TOOL],tool_choice:{type:'tool',name:'translate'},messages:[{role:'user',content:buildPrompt(card)}]})
     }).then(function(res){
       return res.json().catch(function(){return {}}).then(function(data){
         if(!res.ok){var e=new Error((data.error&&data.error.message)||('HTTP '+res.status));e.status=res.status;throw e}
-        var text=(data.content||[]).filter(function(b){return b.type==='text'}).map(function(b){return b.text}).join('');
-        var v=parse(text);card.ko=v.ko;card.replies=v.replies;card.status='done';save();
+        var blocks=data.content||[],v=null;
+        for(var i=0;i<blocks.length;i++)if(blocks[i].type==='tool_use'&&blocks[i].input){v=clean(blocks[i].input);break}
+        if(!v){
+          var text=blocks.filter(function(b){return b.type==='text'}).map(function(b){return b.text}).join('').trim();
+          try{v=parse(text)}catch(pe){if(text)v={ko:text,replies:[]};else{var fe=new Error('empty');fe.format=true;throw fe}}
+        }
+        card.ko=v.ko;card.replies=v.replies;card.status='done';save();
       });
     }).catch(function(e){
       card.status='error';
       if(e.status===401||e.status===403)card.error='API 키가 올바르지 않습니다. 설정에서 키를 확인해 주세요.';
       else if(e.status===404)card.error='모델 이름을 찾을 수 없습니다. 설정에서 모델을 확인해 주세요. ('+(cfg.model||DEFAULT_MODEL)+')';
       else if(e.status===429||e.status===529){blockedUntil=Date.now()+15000;card.error='요청이 몰렸습니다. 15초 뒤에 다시 번역을 눌러 주세요.'}
-      else if(e.status)card.error='번역 실패: '+e.message;
-      else card.error='번역하지 못했습니다. 인터넷 연결을 확인하고 다시 번역을 눌러 주세요.';
+      else if(e.status)card.error='번역 실패 ('+e.status+'): '+e.message;
+      else if(e.format||e.message==='format')card.error='번역 응답을 읽지 못했습니다. 다시 번역을 눌러 주세요.';
+      else card.error='Anthropic에 연결하지 못했습니다. API 키에 빈칸이나 다른 글자가 섞였는지 확인해 주세요. ('+((e&&e.name)||'')+': '+((e&&e.message)||'')+')';
     }).then(function(){busy=false;render();kick(0)});
   }
 
@@ -389,8 +400,10 @@ button{cursor:pointer}
   $('situation').addEventListener('change',save);$('tone').addEventListener('change',save);
   $('setBtn').onclick=function(){$('panel').hidden=!$('panel').hidden};
   $('saveSet').onclick=function(){
-    cfg.apiKey=$('apiKey').value.trim();cfg.model=$('model').value.trim()||DEFAULT_MODEL;cfg.recOn=$('recOn').checked;
-    save();$('panel').hidden=true;notice.textContent='설정을 저장했습니다.';kick(0);
+    cfg.apiKey=$('apiKey').value.replace(/[^\x21-\x7e]/g,'');$('apiKey').value=cfg.apiKey;cfg.model=$('model').value.trim()||DEFAULT_MODEL;cfg.recOn=$('recOn').checked;
+    save();$('panel').hidden=true;
+    notice.textContent=cfg.apiKey&&cfg.apiKey.indexOf('sk-ant-')!==0?'저장했습니다. 다만 키가 sk-ant- 로 시작하지 않습니다. 복사한 값을 다시 확인해 주세요.':'설정을 저장했습니다.';
+    cards.forEach(function(c){if(c.status==='error')c.status='waiting'});render();kick(0);
   };
   $('copyAll').onclick=function(){
     var btn=this,txt=cards.filter(function(c){return c.status==='done'&&c.ja}).map(function(c){
