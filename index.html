@@ -349,21 +349,24 @@ button{cursor:pointer}
     notice.textContent=msg||'듣기를 멈췄습니다.';
   }
   function takeInterim(){
-    /* 사파리가 문장을 확정해 주지 않고 멈춰 있을 때: 지금까지 들은 말을 한 문장으로 넘기고 인식을 새로 시작한다 */
+    /* 사파리가 문장을 확정해 주지 않고 멈춰 있을 때: 지금까지 들은 말을 한 문장으로 넘긴다.
+       인식을 끊었다 다시 켜면 아이폰이 매번 시작음을 내므로, 끊지 않고 넘긴 부분의 길이만 기억한다 */
     var t=interim;interim='';partial.textContent='';
-    if(t){addUtterance(t);try{rec.abort()}catch(e){}}
+    if(t){for(var k in pend)taken[k]=pend[k];pend={};addUtterance(t)}
   }
+  var taken={},pend={};
+  function restOf(i,text){var a=taken[i]||'';return text.slice(Math.min(a.length,text.length))}
   function makeRec(){
     rec=new SR();rec.lang='ja-JP';rec.continuous=true;rec.interimResults=true;
     rec.onstart=function(){listening=true;clearTimeout(startTimer);setMic();stage('인식 연결됨, 마이크 기다리는 중')};
     rec.onaudiostart=function(){stage('마이크 입력 받는 중')};
     rec.onspeechstart=function(){stage('말소리 감지됨')};
     rec.onresult=function(e){
-      var live='';gotResult=true;clearTimeout(deafTimer);
+      var live='';gotResult=true;clearTimeout(deafTimer);pend={};
       for(var i=e.resultIndex;i<e.results.length;i++){
-        var r=e.results[i];
-        if(r.isFinal){if(i>doneIdx){doneIdx=i;addUtterance(r[0].transcript)}}
-        else live+=r[0].transcript;
+        var r=e.results[i],text=r[0].transcript,rest=restOf(i,text);
+        if(r.isFinal){if(i>doneIdx){doneIdx=i;if(rest.trim())addUtterance(rest)}taken[i]=text;delete pend[i]}
+        else{live+=rest;pend[i]=text}
       }
       interim=live;partial.textContent=live;
       clearTimeout(stallTimer);
@@ -404,7 +407,7 @@ button{cursor:pointer}
   }
   function startRec(){
     if(!wantListen)return;
-    doneIdx=-1;interim='';lastStart=Date.now();
+    doneIdx=-1;interim='';taken={};pend={};lastStart=Date.now();
     clearTimeout(deafTimer);
     if(recorder&&!gotResult)deafTimer=setTimeout(function(){if(wantListen&&recorder&&!gotResult)dropRecording()},8000);
     clearTimeout(startTimer);
@@ -510,8 +513,8 @@ button{cursor:pointer}
   if(framed)notice.textContent='지금은 Claude 화면 안에서 열려 있어 마이크와 번역 연결이 막혀 있습니다. 이 파일을 https 주소(예: GitHub Pages)에 올린 뒤 그 주소를 사파리로 열어 주세요.';
   else if(!SR)notice.textContent='이 브라우저는 음성 인식을 지원하지 않습니다. 아이폰 사파리에서 열어 주세요.';
   else if(location.protocol!=='https:'&&location.hostname!=='localhost')notice.textContent='마이크는 https 주소에서만 켜집니다. 이 파일을 https 주소(예: GitHub Pages)에 올려서 열어 주세요.';
-  else if(!cfg.apiKey){notice.textContent='처음이면 설정에서 API 키를 넣어 주세요. (버전 E)';$('panel').hidden=false}
-  else notice.textContent='일본어 듣기는 상대방 말을 한국어로, 한국어로 말하기는 내 말을 일본어로 바꿉니다. (버전 E)';
+  else if(!cfg.apiKey){notice.textContent='처음이면 설정에서 API 키를 넣어 주세요. (버전 F)';$('panel').hidden=false}
+  else notice.textContent='일본어 듣기는 상대방 말을 한국어로, 한국어로 말하기는 내 말을 일본어로 바꿉니다. (버전 F)';
 })();
 </script>
 </body>
