@@ -55,7 +55,7 @@ button{cursor:pointer}
 .dock>*{max-width:640px;width:100%;margin:0 auto}
 .partial{font-family:var(--jp);font-size:12.5px;color:var(--mute);min-height:18px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
 .notice{font-size:11.5px;color:var(--mute);margin:0}
-.mic{border:0;border-radius:12px;background:var(--ai);color:var(--card);font-weight:600;font-size:14.5px;padding:9px;display:flex;align-items:center;justify-content:center;gap:10px}
+.mic{border:0;border-radius:12px;background:var(--ai);color:var(--card);font-weight:600;font-size:15px;padding:12px;display:flex;align-items:center;justify-content:center;gap:10px}
 .mic .dot{width:10px;height:10px;border-radius:50%;background:currentColor}
 .mic.on{background:var(--live)}
 .mic.on .dot{animation:pulse 1.1s ease-in-out infinite}
@@ -100,7 +100,7 @@ button{cursor:pointer}
   <p class="partial" id="partial" aria-hidden="true"></p>
   <p class="notice" id="notice"></p>
   <button class="mic" id="mic" type="button"><span class="dot"></span><span id="micLabel">듣기 시작</span></button>
-  <form class="type" id="typeForm">
+  <form class="type" id="typeForm" hidden>
     <textarea id="typed" rows="1" autocomplete="off" lang="ja" placeholder="일본어 직접 입력" aria-label="일본어 직접 입력"></textarea>
     <button type="submit">번역</button>
   </form>
@@ -393,7 +393,7 @@ button{cursor:pointer}
   load();render();
   var framed=false;try{framed=window.self!==window.top}catch(e){framed=true}
   if(framed)notice.textContent='지금은 Claude 화면 안에서 열려 있어 마이크와 번역 연결이 막혀 있습니다. 이 파일을 https 주소(예: GitHub Pages)에 올린 뒤 그 주소를 사파리로 열어 주세요.';
-  else if(!SR)notice.textContent='이 브라우저는 음성 인식을 지원하지 않습니다. 아이폰 사파리에서 열거나 아래 칸에 직접 입력해 주세요.';
+  else if(!SR)notice.textContent='이 브라우저는 음성 인식을 지원하지 않습니다. 아이폰 사파리에서 열어 주세요.';
   else if(location.protocol!=='https:'&&location.hostname!=='localhost')notice.textContent='마이크는 https 주소에서만 켜집니다. 이 파일을 https 주소(예: GitHub Pages)에 올려서 열어 주세요.';
   else if(!cfg.apiKey){notice.textContent='처음이면 설정에서 API 키를 넣어 주세요.';$('panel').hidden=false}
   else notice.textContent='듣기 시작을 누르면 일본어를 받아 적고 번역합니다.';
