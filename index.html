@@ -247,6 +247,7 @@ button{cursor:pointer}
     }).then(function(){busy=false;render();kick(0)});
   }
 
+  var framed=false;try{framed=window.self!==window.top}catch(e){framed=true}
   /* ---------- 듣기 (사파리 음성 인식) ---------- */
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   var rec=null,wantListen=false,listening=false,lastStart=0,quickEnds=0,stallTimer=null,interim='',doneIdx=-1,wake=null;
@@ -263,7 +264,7 @@ button{cursor:pointer}
   }
   function makeRec(){
     rec=new SR();rec.lang='ja-JP';rec.continuous=true;rec.interimResults=true;
-    rec.onstart=function(){listening=true;setMic();stage('인식 연결됨, 마이크 기다리는 중')};
+    rec.onstart=function(){listening=true;clearTimeout(startTimer);setMic();stage('인식 연결됨, 마이크 기다리는 중')};
     rec.onaudiostart=function(){stage('마이크 입력 받는 중')};
     rec.onspeechstart=function(){stage('말소리 감지됨')};
     rec.onresult=function(e){
@@ -302,7 +303,7 @@ button{cursor:pointer}
       setMic();setTimeout(startRec,quickEnds?600:150);
     };
   }
-  var gotResult=false,deafTimer=null;
+  var gotResult=false,deafTimer=null,startTimer=null;
   function stage(t){if(wantListen&&!interim)partial.textContent='('+t+')'}
   function dropRecording(){
     /* 녹음이 마이크를 잡고 있어 인식이 안 들릴 때: 녹음을 끄고 인식만 다시 시작 */
@@ -315,7 +316,20 @@ button{cursor:pointer}
     doneIdx=-1;interim='';lastStart=Date.now();
     clearTimeout(deafTimer);
     if(recorder&&!gotResult)deafTimer=setTimeout(function(){if(wantListen&&recorder&&!gotResult)dropRecording()},8000);
-    try{rec.start()}catch(e){/* 이미 시작된 경우 */}
+    clearTimeout(startTimer);
+    startTimer=setTimeout(function(){
+      if(wantListen&&!listening){
+        wantListen=false;try{rec.abort()}catch(e){}
+        stopRecording();setMic();releaseWake();
+        notice.textContent='음성 인식이 시작되지 않았습니다. 사파리를 완전히 닫았다가 이 주소를 다시 열어 주세요. 계속 안 되면 설정 > 일반 > 키보드 > 받아쓰기 활성화를 확인해 주세요.';
+      }
+    },5000);
+    try{rec.start()}catch(e){
+      if(!e||e.name!=='InvalidStateError'){
+        clearTimeout(startTimer);wantListen=false;stopRecording();setMic();releaseWake();
+        notice.textContent='음성 인식을 시작하지 못했습니다. ('+((e&&e.name)||'오류')+')';
+      }
+    }
   }
   function keepAwake(){try{if(navigator.wakeLock)navigator.wakeLock.request('screen').then(function(w){wake=w},function(){})}catch(e){}}
   function releaseWake(){try{if(wake){wake.release();wake=null}}catch(e){}}
@@ -349,10 +363,12 @@ button{cursor:pointer}
     try{if(recorder&&recorder.state!=='inactive')recorder.stop()}catch(e){}
   }
 
+  var FRAMED_MSG='지금은 Claude 화면 안에서 열려 있어 마이크가 막혀 있습니다. 사파리 주소창에 github.io 주소를 직접 넣어 열어 주세요.';
   mic.onclick=function(){
+    if(framed){notice.textContent=FRAMED_MSG;return}
     if(!SR){notice.textContent='이 브라우저는 음성 인식을 지원하지 않습니다. 아이폰 사파리에서 열어 주세요.';return}
     if(wantListen){
-      wantListen=false;clearTimeout(stallTimer);clearTimeout(deafTimer);
+      wantListen=false;clearTimeout(stallTimer);clearTimeout(deafTimer);clearTimeout(startTimer);
       try{rec.stop()}catch(e){}
       stopRecording();setMic();releaseWake();
       notice.textContent='듣기를 멈췄습니다.';
@@ -391,7 +407,6 @@ button{cursor:pointer}
   };
 
   load();render();
-  var framed=false;try{framed=window.self!==window.top}catch(e){framed=true}
   if(framed)notice.textContent='지금은 Claude 화면 안에서 열려 있어 마이크와 번역 연결이 막혀 있습니다. 이 파일을 https 주소(예: GitHub Pages)에 올린 뒤 그 주소를 사파리로 열어 주세요.';
   else if(!SR)notice.textContent='이 브라우저는 음성 인식을 지원하지 않습니다. 아이폰 사파리에서 열어 주세요.';
   else if(location.protocol!=='https:'&&location.hostname!=='localhost')notice.textContent='마이크는 https 주소에서만 켜집니다. 이 파일을 https 주소(예: GitHub Pages)에 올려서 열어 주세요.';
