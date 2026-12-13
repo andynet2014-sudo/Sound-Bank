@@ -131,7 +131,7 @@ button{cursor:pointer}
   var feed=$('feed'),partial=$('partial'),notice=$('notice'),mic=$('mic'),micLabel=$('micLabel');
   var KEY='jk-live-safari-v1';
   var DEFAULT_MODEL='claude-haiku-5-5';
-  var VERSION='버전 J';
+  var VERSION='버전 K';
   /* 같은 주소로 열어도 새 버전을 받게 한다: 서버의 version.txt가 다르면 그 버전 주소로 한 번 옮긴다 */
   try{
     fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){
@@ -142,7 +142,7 @@ button{cursor:pointer}
   var cfg={apiKey:'',model:DEFAULT_MODEL,recOn:false,situation:'',tone:'',v:2};
   var cards=[],busy=false,blockedUntil=0,kickTimer=null;
 
-  var EXAMPLE={example:true,time:'',ja:'ご注文はお決まりですか？',yomi:'고추-몬와 오키마리데스카?',words:[{ja:'注文',ko:'주문'},{ja:'決まり',ko:'정해짐'}],ko:'주문 정하셨나요?',status:'done',replies:[
+  var EXAMPLE={example:true,time:'',ja:'ご注文はお決まりですか？',yomi:'고추-몬와 오키마리데스카?',words:[{ja:'注文',yomi:'추-몬',ko:'주문'},{ja:'決まり',yomi:'키마리',ko:'정해짐'}],ko:'주문 정하셨나요?',status:'done',replies:[
     {ja:'はい、これを一つお願いします。',yomi:'하이, 코레오 히토츠 오네가이시마스.',ko:'네, 이거 하나 부탁합니다.'},
     {ja:'もう少し待ってもらえますか。',yomi:'모- 스코시 맛테 모라에마스카.',ko:'조금만 더 기다려 주시겠어요?'},
     {ja:'おすすめは何ですか。',yomi:'오스스메와 난데스카.',ko:'추천 메뉴가 뭔가요?'}]};
@@ -243,7 +243,7 @@ button{cursor:pointer}
   }
   function gloss(words){
     var g=el('p','gloss');
-    words.forEach(function(w,k){if(k)g.appendChild(document.createTextNode(' · '));g.appendChild(el('b',null,w.ja));g.appendChild(document.createTextNode(' '+w.ko))});
+    words.forEach(function(w,k){if(k)g.appendChild(document.createTextNode(' · '));g.appendChild(el('b',null,w.ja));g.appendChild(document.createTextNode((w.yomi&&!badYomi(w.yomi)?'('+w.yomi+')':'')+' '+w.ko))});
     return g;
   }
   var recs=[];
@@ -305,7 +305,7 @@ button{cursor:pointer}
   }
   var SAY={name:'say',description:'내가 한국어로 한 말을 상대방에게 할 일본어로 옮긴다.',input_schema:{type:'object',properties:{
     ja:{type:'string',description:'자연스러운 일본어 문장'},yomi:{type:'string',description:'그 일본어의 한글 발음 표기. 한글만 쓴다(영어 알파벳·한자·가나 금지, 외래어도 일본어 발음대로 한글로)'},
-    words:{type:'array',items:{type:'object',properties:{ja:{type:'string',description:'일본어 문장에 쓴 단어(표기 그대로)'},ko:{type:'string',description:'짧은 한국어 뜻'}},required:['ja','ko']}}},required:['ja','yomi','words']}};
+    words:{type:'array',items:{type:'object',properties:{ja:{type:'string',description:'일본어 문장에 쓴 단어(표기 그대로)'},yomi:{type:'string',description:'그 단어의 한글 발음(한글만)'},ko:{type:'string',description:'짧은 한국어 뜻'}},required:['ja','yomi','ko']}}},required:['ja','yomi','words']}};
   function sayJob(card){
     return api({max_tokens:600,tools:[SAY],tool_choice:{type:'tool',name:'say'},messages:[{role:'user',content:
       '나는 한국인이고 일본인과 대화 중이다. 내가 한국어로 한 말(음성 인식 텍스트라 오류가 있을 수 있다)을 상대방에게 그대로 말할 수 있는 일본어로 옮겨라. 뜻을 보태거나 빼지 마라. words에는 네가 쓴 일본어 문장의 핵심 단어를 최대 4개, ja는 문장에 쓴 표기 그대로, ko는 8자 이내의 짧은 뜻으로 적어라(조사 제외).\n'
@@ -315,7 +315,7 @@ button{cursor:pointer}
       for(var i=0;i<blocks.length;i++)if(blocks[i].type==='tool_use'&&blocks[i].input){v=blocks[i].input;break}
       if(!v||typeof v.ja!=='string'||!v.ja.trim()){var fe=new Error('empty');fe.format=true;throw fe}
       card.ja=v.ja.trim();card.yomi=String(v.yomi||'');
-      card.words=(Array.isArray(v.words)?v.words:[]).filter(function(w){return w&&typeof w.ja==='string'&&typeof w.ko==='string'}).slice(0,4).map(function(w){return {ja:w.ja,ko:w.ko}});
+      card.words=(Array.isArray(v.words)?v.words:[]).filter(function(w){return w&&typeof w.ja==='string'&&typeof w.ko==='string'}).slice(0,4).map(function(w){return {ja:w.ja,yomi:String(w.yomi||''),ko:w.ko}});
       card.status='done';save();repairYomi([card]);
     });
   }
@@ -345,7 +345,7 @@ button{cursor:pointer}
   var TR={name:'translate',description:'일본어 발화의 한국어 번역을 낸다.',input_schema:{type:'object',properties:{ko:{type:'string',description:'자연스러운 한국어 번역문'}},required:['ko']}};
   var NOTE={name:'annotate',description:'일본어 문장의 한글 발음과 핵심 단어 뜻을 적는다.',input_schema:{type:'object',properties:{
     yomi:{type:'string',description:'문장 전체의 한글 발음 표기. 한글만 쓴다(영어 알파벳·한자·가나 금지, 외래어도 일본어 발음대로 한글로)'},
-    words:{type:'array',items:{type:'object',properties:{ja:{type:'string',description:'문장에 나온 단어(원문 표기)'},ko:{type:'string',description:'짧은 한국어 뜻'}},required:['ja','ko']}}},required:['yomi','words']}};
+    words:{type:'array',items:{type:'object',properties:{ja:{type:'string',description:'문장에 나온 단어(원문 표기)'},yomi:{type:'string',description:'그 단어의 한글 발음(한글만)'},ko:{type:'string',description:'짧은 한국어 뜻'}},required:['ja','yomi','ko']}}},required:['yomi','words']}};
   /* 발음과 단어 풀이: 번역, 추천 답변과 따로 동시에 요청한다 */
   function annotate(card){
     if(!cfg.apiKey||card.nState==='loading')return;
@@ -359,7 +359,7 @@ button{cursor:pointer}
       if(!v)throw new Error('empty');
       card.yomi=String(v.yomi||'');
       card.words=(Array.isArray(v.words)?v.words:[]).filter(function(w){return w&&typeof w.ja==='string'&&typeof w.ko==='string'}).slice(0,4)
-        .map(function(w){return {ja:w.ja,ko:w.ko}});
+        .map(function(w){return {ja:w.ja,yomi:String(w.yomi||''),ko:w.ko}});
       card.nState='done';save();repairYomi([card]);
     }).catch(function(){card.nState='error'}).then(render);
   }
