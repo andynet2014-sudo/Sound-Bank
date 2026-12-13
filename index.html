@@ -47,9 +47,11 @@ button{cursor:pointer}
 .reply small{font-size:11px;color:var(--mute)}
 .reply em{display:none}
 .reply.said em{display:block;font-style:normal;font-size:10px;color:var(--ai);text-align:right}
-.rec{display:flex;flex-direction:column;gap:6px}
-.rec audio{width:100%}
-.rec a{color:var(--ai);font-size:14px}
+.rwait{font-size:11.5px;color:var(--mute);margin:0}
+.reclist{display:flex;flex-direction:column;gap:6px}
+.recrow{display:flex;flex-direction:column;gap:2px}
+.recrow a{color:var(--ai);font-size:12.5px}
+.recrow audio{width:100%;height:32px}
 
 .dock{background:var(--card);border-top:1px solid var(--line);padding:6px 12px calc(8px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:5px}
 .dock>*{max-width:640px;width:100%;margin:0 auto}
@@ -77,6 +79,7 @@ button{cursor:pointer}
   </label>
   <label class="row"><input id="recOn" type="checkbox"> 음성도 함께 녹음 (켜면 아이폰에서 인식이 멈출 수 있음)</label>
   <p>키는 이 기기의 사파리에만 저장되고, 번역할 때 Anthropic으로만 전송됩니다. 사용 한도를 낮게 건 전용 키를 권장합니다.</p>
+  <div id="recList" class="reclist"></div>
   <div class="tools">
     <button class="save" id="saveSet" type="button">저장</button>
     <button class="ghost" id="copyAll" type="button">기록 복사</button>
@@ -127,7 +130,7 @@ button{cursor:pointer}
       var s=JSON.parse(localStorage.getItem(KEY)||'null');
       if(s){
         if(s.cfg){var old=s.cfg.v;for(var k in cfg)if(s.cfg[k]!==undefined)cfg[k]=s.cfg[k];if(old!==2){cfg.recOn=false;cfg.v=2}}
-        if(Array.isArray(s.cards))cards=s.cards.filter(function(c){return c.status==='done'});
+        if(Array.isArray(s.cards))cards=s.cards.filter(function(c){return c.status==='done'&&c.ja});
       }
     }catch(e){}
     cfg.apiKey=String(cfg.apiKey||'').replace(/[^\x21-\x7e]/g,'');
@@ -148,17 +151,11 @@ button{cursor:pointer}
 
   /* ---------- 화면 ---------- */
   function render(){
-    var list=cards.length?cards:[EXAMPLE];
+    var list=cards.length?cards.slice().reverse():[EXAMPLE];
     feed.textContent='';
     list.forEach(function(c,i){
       var card=el('article','card');
-      if(c.type==='rec'){
-        var m=el('div','meta');m.appendChild(el('span','tag','녹음'));m.appendChild(el('span',null,c.time));card.appendChild(m);
-        var box=el('div','rec');
-        var au=document.createElement('audio');au.controls=true;au.src=c.url;box.appendChild(au);
-        var a=el('a',null,'녹음 파일 저장 ('+c.name+')');a.href=c.url;a.download=c.name;box.appendChild(a);
-        card.appendChild(box);feed.appendChild(card);return;
-      }
+      if(i>0)card.style.opacity=String(Math.max(0.45,1-i*0.13));
       var meta=el('div','meta');
       if(c.example)meta.appendChild(el('span','tag','예시'));
       if(c.time)meta.appendChild(el('span',null,c.time));
@@ -169,11 +166,11 @@ button{cursor:pointer}
       else if(c.status==='error'){
         card.appendChild(el('p','err',c.error));
         var retry=el('button','ghost','다시 번역');retry.type='button';
-        retry.onclick=function(){c.status='waiting';render();kick(0)};
+        retry.onclick=function(){c.status='waiting';c.tries=0;render();kick(0)};
         card.appendChild(retry);
       }else card.appendChild(el('p','ko wait',c.status==='working'?'번역하는 중…':'대기 중…'));
       if(c.replies&&c.replies.length){
-        var det=el('details','replies');det.open=i===list.length-1;
+        var det=el('details','replies');det.open=i===0;
         det.appendChild(el('summary',null,'추천 답변 '+c.replies.length+'개'));
         var rl=el('div','rlist');
         c.replies.forEach(function(r){
@@ -186,10 +183,26 @@ button{cursor:pointer}
           rl.appendChild(b);
         });
         det.appendChild(rl);card.appendChild(det);
+      }else if(i===0&&c.rState==='loading'){
+        card.appendChild(el('p','rwait','추천 답변 만드는 중…'));
+      }else if(i===0&&c.rState==='error'){
+        var again=el('button','ghost','추천 답변 다시 받기');again.type='button';
+        again.onclick=function(){suggest(c)};
+        card.appendChild(again);
       }
       feed.appendChild(card);
     });
-    feed.scrollTop=feed.scrollHeight;
+    feed.scrollTop=0;
+  }
+  var recs=[];
+  function renderRecs(){
+    var box=$('recList');box.textContent='';
+    recs.slice().reverse().forEach(function(r){
+      var row=el('div','recrow');
+      var a=el('a',null,r.name);a.href=r.url;a.download=r.name;row.appendChild(a);
+      var au=document.createElement('audio');au.controls=true;au.preload='none';au.src=r.url;row.appendChild(au);
+      box.appendChild(row);
+    });
   }
 
   /* ---------- 번역 ---------- */
@@ -198,64 +211,68 @@ button{cursor:pointer}
     var last=cards[cards.length-1];
     if(last&&last.status==='waiting')last.ja+=' '+text;
     else cards.push({time:now(),ja:text,ko:'',status:'waiting',replies:[]});
-    render();kick(600);
+    render();kick(150);
   }
   function kick(delay){clearTimeout(kickTimer);kickTimer=setTimeout(run,delay)}
-  function buildPrompt(card){
-    var hist=cards.filter(function(c){return c.status==='done'&&c.ja}).slice(-6).map(function(c){
+  function context(card){
+    var hist=cards.filter(function(c){return c.status==='done'&&c!==card}).slice(-5).map(function(c){
       return '상대: '+c.ja+(c.said?'\n나: '+c.said:'')}).join('\n');
-    return '너는 한국인 사용자를 돕는 일본어 대화 통역 보조다. 상대방이 일본어로 한 말을 음성 인식한 텍스트를 받는다. 인식 오류(동음이의어, 끊긴 문장)는 문맥으로 보정해서 이해하라.\n'
-      +'대화 상황: '+($('situation').value.trim()||'알 수 없음')+'\n'
-      +'내 답변 말투: '+$('tone').value+'\n'
-      +(hist?'이전 대화:\n'+hist+'\n':'')
-      +'이번에 상대방이 한 말: '+card.ja+'\n\n'
-      +'translate 도구로 결과를 내라. ko는 자연스러운 한국어 번역이다.\n'
-      +'replies는 정확히 3개, 서로 방향이 다르게(예: 수락, 거절이나 보류, 되묻기나 추가 질문) 짧고 바로 말하기 쉬운 문장으로 써라. 상대의 말이 답이 필요 없는 내용이면 자연스러운 맞장구나 이어갈 말을 제안하라.';
+    return '대화 상황: '+($('situation').value.trim()||'알 수 없음')+'\n'+(hist?'이전 대화:\n'+hist+'\n':'');
   }
-  function parse(text){
-    var a=text.indexOf('{'),b=text.lastIndexOf('}');
-    if(a<0||b<=a)throw new Error('format');
-    return clean(JSON.parse(text.slice(a,b+1)));
+  function api(body){
+    body.model=cfg.model||DEFAULT_MODEL;
+    return fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{
+      'content-type':'application/json','x-api-key':cfg.apiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+      body:JSON.stringify(body)
+    }).then(function(res){
+      return res.json().catch(function(){return {}}).then(function(data){
+        if(!res.ok){var e=new Error((data.error&&data.error.message)||('HTTP '+res.status));e.status=res.status;throw e}
+        return data;
+      });
+    });
   }
-  var TOOL={name:'translate',description:'상대방의 일본어 발화를 한국어로 번역하고 내가 할 일본어 답변 3개를 제안한다.',input_schema:{type:'object',properties:{
-    ko:{type:'string',description:'자연스러운 한국어 번역'},
-    replies:{type:'array',items:{type:'object',properties:{ja:{type:'string',description:'일본어 답변'},yomi:{type:'string',description:'한글 발음 표기'},ko:{type:'string',description:'한국어 뜻'}},required:['ja','yomi','ko']}}},required:['ko','replies']}};
-  function clean(v){
-    if(!v||typeof v.ko!=='string')throw new Error('format');
-    v.replies=(Array.isArray(v.replies)?v.replies:[]).filter(function(r){return r&&typeof r.ja==='string'}).slice(0,3)
-      .map(function(r){return {ja:r.ja,yomi:String(r.yomi||''),ko:String(r.ko||'')}});
-    return v;
+  var TOOL={name:'suggest',description:'상대방의 말에 내가 할 수 있는 일본어 답변 3개를 제안한다.',input_schema:{type:'object',properties:{
+    replies:{type:'array',items:{type:'object',properties:{ja:{type:'string',description:'짧은 일본어 답변'},yomi:{type:'string',description:'한글 발음 표기'},ko:{type:'string',description:'한국어 뜻'}},required:['ja','yomi','ko']}}},required:['replies']}};
+  /* 추천 답변: 번역과 따로, 동시에 요청한다. 번역이 먼저 화면에 뜬다. */
+  function suggest(card){
+    if(!cfg.apiKey||card.rState==='loading')return;
+    card.rState='loading';render();
+    api({max_tokens:600,tools:[TOOL],tool_choice:{type:'tool',name:'suggest'},messages:[{role:'user',content:
+      '나는 한국인이고 상대방이 일본어로 말했다(음성 인식 텍스트라 오류가 있을 수 있다).\n'+context(card)
+      +'상대방이 방금 한 말: '+card.ja+'\n내 답변 말투: '+$('tone').value+'\n'
+      +'내가 할 수 있는 답변을 정확히 3개, 서로 방향이 다르게(예: 수락, 거절이나 보류, 되묻기) 아주 짧고 바로 말하기 쉽게 제안하라. 답이 필요 없는 말이면 맞장구나 이어갈 말을 제안하라.'}]
+    }).then(function(data){
+      var blocks=data.content||[],v=null;
+      for(var i=0;i<blocks.length;i++)if(blocks[i].type==='tool_use'&&blocks[i].input){v=blocks[i].input;break}
+      var list=(v&&Array.isArray(v.replies)?v.replies:[]).filter(function(r){return r&&typeof r.ja==='string'}).slice(0,3)
+        .map(function(r){return {ja:r.ja,yomi:String(r.yomi||''),ko:String(r.ko||'')}});
+      card.replies=list;card.rState=list.length?'done':'error';save();
+    }).catch(function(){card.rState='error'}).then(render);
   }
   function run(){
     if(busy)return;
     if(Date.now()<blockedUntil){kick(blockedUntil-Date.now()+100);return}
     var card=null;for(var i=0;i<cards.length;i++)if(cards[i].status==='waiting'){card=cards[i];break}
     if(!card)return;
-    if(!cfg.apiKey){card.status='error';card.error='API 키가 없습니다. 위의 설정에서 키를 넣고 다시 번역을 눌러 주세요.';$('panel').hidden=false;render();return}
+    if(!cfg.apiKey){card.status='error';card.error='API 키가 없습니다. 설정에서 키를 넣고 다시 번역을 눌러 주세요.';$('panel').hidden=false;render();return}
     busy=true;card.status='working';render();
-    fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{
-      'content-type':'application/json','x-api-key':cfg.apiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-      body:JSON.stringify({model:cfg.model||DEFAULT_MODEL,max_tokens:1200,tools:[TOOL],tool_choice:{type:'tool',name:'translate'},messages:[{role:'user',content:buildPrompt(card)}]})
-    }).then(function(res){
-      return res.json().catch(function(){return {}}).then(function(data){
-        if(!res.ok){var e=new Error((data.error&&data.error.message)||('HTTP '+res.status));e.status=res.status;throw e}
-        var blocks=data.content||[],v=null;
-        for(var i=0;i<blocks.length;i++)if(blocks[i].type==='tool_use'&&blocks[i].input){v=clean(blocks[i].input);break}
-        if(!v){
-          var text=blocks.filter(function(b){return b.type==='text'}).map(function(b){return b.text}).join('').trim();
-          try{v=parse(text)}catch(pe){if(text)v={ko:text,replies:[]};else{var fe=new Error('empty');fe.format=true;throw fe}}
-        }
-        card.ko=v.ko;card.replies=v.replies;card.status='done';save();
-      });
+    if(!(card.replies&&card.replies.length))suggest(card);
+    api({max_tokens:300,
+      system:'일본어 음성 인식 텍스트를 자연스러운 한국어로 번역한다. 인식 오류(동음이의어, 끊긴 문장)는 문맥으로 보정한다. 번역문만 출력하고 설명이나 따옴표는 붙이지 않는다.',
+      messages:[{role:'user',content:context(card)+'번역할 말: '+card.ja}]
+    }).then(function(data){
+      var text=(data.content||[]).filter(function(b){return b.type==='text'}).map(function(b){return b.text}).join('').trim();
+      if(!text){var fe=new Error('empty');fe.format=true;throw fe}
+      card.ko=text;card.status='done';save();
     }).catch(function(e){
       card.status='error';
       if(e.status===401||e.status===403)card.error='API 키가 올바르지 않습니다. 설정에서 키를 확인해 주세요.';
       else if(e.status===404)card.error='모델 이름을 찾을 수 없습니다. 설정에서 모델을 확인해 주세요. ('+(cfg.model||DEFAULT_MODEL)+')';
       else if(e.status===429||e.status===529){blockedUntil=Date.now()+15000;card.error='요청이 몰렸습니다. 15초 뒤에 다시 번역을 눌러 주세요.'}
       else if(e.status)card.error='번역 실패 ('+e.status+'): '+e.message;
-      else if(e.format||e.message==='format')card.error='번역 응답을 읽지 못했습니다. 다시 번역을 눌러 주세요.';
-      else if((card.tries=(card.tries||0)+1)<3){card.status='waiting';card.retryIn=1500}
-      else card.error='Anthropic에 연결하지 못했습니다. API 키에 빈칸이나 다른 글자가 섞였는지 확인해 주세요. ('+((e&&e.name)||'')+': '+((e&&e.message)||'')+')';
+      else if(e.format)card.error='번역 응답이 비어 있습니다. 다시 번역을 눌러 주세요.';
+      else if((card.tries=(card.tries||0)+1)<3){card.status='waiting';card.retryIn=1200}
+      else card.error='Anthropic에 연결하지 못했습니다. ('+((e&&e.name)||'')+': '+((e&&e.message)||'')+')';
     }).then(function(){busy=false;render();var d=card.retryIn||0;card.retryIn=0;kick(d)});
   }
 
@@ -288,7 +305,7 @@ button{cursor:pointer}
       }
       interim=live;partial.textContent=live;
       clearTimeout(stallTimer);
-      if(live)stallTimer=setTimeout(takeInterim,1800);
+      if(live)stallTimer=setTimeout(takeInterim,1100);
     };
     rec.onerror=function(e){
       if(e.error==='not-allowed'||e.error==='service-not-allowed'){
@@ -360,8 +377,8 @@ button{cursor:pointer}
         if(chunks.length){
           var blob=new Blob(chunks,{type:type});
           var ext=type.indexOf('webm')>=0?'webm':'m4a';
-          cards.push({type:'rec',time:now(),url:URL.createObjectURL(blob),name:stamp()+' 일본어 대화 녹음.'+ext});
-          render();
+          recs.push({url:URL.createObjectURL(blob),name:stamp()+' 일본어 대화 녹음.'+ext});
+          renderRecs();notice.textContent='녹음을 저장했습니다. 설정 안의 녹음 목록에서 듣거나 내려받을 수 있습니다.';
         }
         chunks=[];recorder=null;
         if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null}
@@ -424,8 +441,8 @@ button{cursor:pointer}
   if(framed)notice.textContent='지금은 Claude 화면 안에서 열려 있어 마이크와 번역 연결이 막혀 있습니다. 이 파일을 https 주소(예: GitHub Pages)에 올린 뒤 그 주소를 사파리로 열어 주세요.';
   else if(!SR)notice.textContent='이 브라우저는 음성 인식을 지원하지 않습니다. 아이폰 사파리에서 열어 주세요.';
   else if(location.protocol!=='https:'&&location.hostname!=='localhost')notice.textContent='마이크는 https 주소에서만 켜집니다. 이 파일을 https 주소(예: GitHub Pages)에 올려서 열어 주세요.';
-  else if(!cfg.apiKey){notice.textContent='처음이면 설정에서 API 키를 넣어 주세요. (버전 C)';$('panel').hidden=false}
-  else notice.textContent='듣기 시작을 누르면 일본어를 받아 적고 번역합니다. (버전 C)';
+  else if(!cfg.apiKey){notice.textContent='처음이면 설정에서 API 키를 넣어 주세요. (버전 D)';$('panel').hidden=false}
+  else notice.textContent='듣기 시작을 누르면 일본어를 받아 적고 번역합니다. (버전 D)';
 })();
 </script>
 </body>
