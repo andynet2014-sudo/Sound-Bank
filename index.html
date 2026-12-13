@@ -139,7 +139,7 @@ button{cursor:pointer}
   var feed=$('feed'),partial=$('partial'),notice=$('notice'),mic=$('mic'),micLabel=$('micLabel');
   var KEY='jk-live-safari-v1';
   var DEFAULT_MODEL='claude-haiku-5-5';
-  var VERSION='버전 M';
+  var VERSION='버전 N';
   /* 같은 주소로 열어도 새 버전을 받게 한다: 서버의 version.txt가 다르면 그 버전 주소로 한 번 옮긴다 */
   try{
     fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){
@@ -147,8 +147,8 @@ button{cursor:pointer}
       if(/^[a-z0-9]{1,12}$/.test(t)&&t!==VERSION.slice(-1).toLowerCase()&&location.search.indexOf('v='+t)<0)location.replace(location.pathname+'?v='+t);
     }).catch(function(){});
   }catch(e){}
-  var SAY_MODEL='claude-sonnet-5-5';
-  var cfg={apiKey:'',model:DEFAULT_MODEL,sayModel:SAY_MODEL,recOn:false,situation:'',tone:'',v:3};
+  var SAY_MODEL='claude-haiku-5-5';
+  var cfg={apiKey:'',model:DEFAULT_MODEL,sayModel:SAY_MODEL,recOn:false,situation:'',tone:'',v:4};
   var cards=[],busy=false,blockedUntil=0,kickTimer=null;
 
   var EXAMPLE={example:true,time:'',ja:'ご注文はお決まりですか？',yomi:'고추-몬와 오키마리데스카?',words:[{ja:'注文',yomi:'추-몬',ko:'주문'},{ja:'決まり',yomi:'키마리',ko:'정해짐'}],ko:'주문 정하셨나요?',status:'done',replies:[
@@ -161,7 +161,7 @@ button{cursor:pointer}
     try{
       var s=JSON.parse(localStorage.getItem(KEY)||'null');
       if(s){
-        if(s.cfg){var old=s.cfg.v;for(var k in cfg)if(s.cfg[k]!==undefined)cfg[k]=s.cfg[k];if(old!==2&&old!==3)cfg.recOn=false;if(old!==3){cfg.tone='';cfg.v=3}}
+        if(s.cfg){var old=s.cfg.v;for(var k in cfg)if(s.cfg[k]!==undefined)cfg[k]=s.cfg[k];if(old!==2&&old!==3&&old!==4)cfg.recOn=false;if(old!==3&&old!==4)cfg.tone='';if(old!==4){cfg.sayModel=SAY_MODEL;cfg.v=4}}
         if(Array.isArray(s.cards))cards=s.cards.filter(function(c){return c.status==='done'&&c.ja});
       }
     }catch(e){}
@@ -312,7 +312,7 @@ button{cursor:pointer}
     api({max_tokens:600,tools:[TOOL],tool_choice:{type:'tool',name:'suggest'},messages:[{role:'user',content:
       '나는 한국인이고 상대방이 일본어로 말했다(음성 인식 텍스트라 오류가 있을 수 있다).\n'+context(card)
       +'상대방이 방금 한 말: '+card.ja+'\n내 답변 말투: '+$('tone').value+'\n'
-      +'내가 할 수 있는 답변을 정확히 3개, 서로 방향이 다르게(예: 수락, 거절이나 보류, 되묻기) 아주 짧고 바로 말하기 쉽게 제안하라. 답이 필요 없는 말이면 맞장구나 이어갈 말을 제안하라.'}]
+      +'내가 할 수 있는 답변을 정확히 3개, 서로 방향이 다르게(예: 수락, 거절이나 보류, 되묻기) 아주 짧고 바로 말하기 쉽게 제안하라. 교과서식 직역이 아니라 그 상황에서 일본 사람이 실제로 쓰는 말로 하고, 정해진 인사말이나 관용 표현이 있으면 그것을 써라. 답이 필요 없는 말이면 맞장구나 이어갈 말을 제안하라.'}]
     }).then(function(data){
       var blocks=data.content||[],v=null;
       for(var i=0;i<blocks.length;i++)if(blocks[i].type==='tool_use'&&blocks[i].input){v=blocks[i].input;break}
@@ -329,7 +329,9 @@ button{cursor:pointer}
   function sayJob(card){
     return api({model:cfg.sayModel||SAY_MODEL,max_tokens:900,tools:[SAY],tool_choice:{type:'tool',name:'say'},messages:[{role:'user',content:
       '나는 일본을 여행 중인 한국인이다. 내가 한국어로 한 말(음성 인식 텍스트라 오류가 있을 수 있다)을 일본인에게 할 일본어로 바꿔라.\n'
-      +'단어를 하나씩 옮긴 직역은 하지 마라. 내가 전하려는 뜻을 파악해서, 그 상황에서 일본 사람이 실제로 입으로 하는 말로 바꿔라. 그 상황에 정해진 인사말이나 관용 표현이 있으면 그것을 써라(예: 식당에서 "다 먹었습니다"는 「ごちそうさまでした」, "두 명입니다"는 「二人です」, "계산해 주세요"는 「お会計お願いします」). 뜻을 살리는 데 필요하면 두 문장까지 써도 되지만, 내가 하지 않은 내용은 보태지 마라.\n'
+      +'이렇게 생각하라. 1) 내가 어떤 상황에서 누구에게 무엇을 하려는 말인지 먼저 파악한다(주문, 부탁, 사양, 인사, 질문 등). 2) 그 상황에서 일본 사람이 실제로 입으로 하는 말을 고른다. 한국어 단어를 하나씩 일본어로 바꾼 문장, 교과서에만 나오는 문장은 쓰지 않는다. 3) 그 상황에 정해진 인사말이나 관용 표현이 있으면 반드시 그것을 쓴다.\n'
+      +'예: "다 먹었습니다" → ごちそうさまでした / "두 명입니다" → 二人です / "계산해 주세요" → お会計お願いします / "이거 하나 주세요" → これを一つください / "카드 돼요?" → カード使えますか / "괜찮아요(사양할 때)" → 大丈夫です / "포장해 주세요" → 持ち帰りでお願いします / "사진 좀 찍어 주세요" → 写真を撮ってもらえますか / "잘 먹겠습니다" → いただきます / "추천 메뉴가 뭐예요" → おすすめは何ですか\n'
+      +'뜻을 살리는 데 필요하면 두 문장까지 써도 되지만, 내가 하지 않은 내용은 보태지 마라.\n'
       +'words에는 ja를 뜻 단위 구절로 나눠 순서대로 최대 4개 적어라(각 구절의 표기 그대로, 한글 발음, 한국어 뜻). tip에는 이 말을 언제 어떻게 쓰는지 한 줄로 적어라.\n'
       +context(card)+'말투: '+$('tone').value+'\n내가 한 말: '+card.src}]
     }).then(function(data){
