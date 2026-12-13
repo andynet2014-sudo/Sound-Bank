@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>주변 대화 통역 B</title>
+<style>
+:root{--bg:#f3f4f7;--card:#fff;--ink:#171c2b;--mute:#636b80;--line:#dcdfe8;--ai:#27408b;--ai-soft:#e6eaf7;--live:#c8322f;--live-soft:#fbe9e8;--me:#0f6b5c;--kr:-apple-system,"Apple SD Gothic Neo",system-ui,sans-serif;--jp:"Hiragino Sans","Hiragino Kaku Gothic ProN",-apple-system,sans-serif}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#10131b;--card:#191d29;--ink:#e9ebf2;--mute:#969db0;--line:#2b3142;--ai:#9db1f5;--ai-soft:#222a45;--live:#f0736f;--live-soft:#3a2224;--me:#6fd0bd}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:400 14px/1.45 var(--kr);display:flex;flex-direction:column}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.top{display:flex;align-items:center;gap:6px;padding:6px 12px;background:var(--card);border-bottom:1px solid var(--line)}
+.topic{flex:1;min-width:0;font-size:12.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topic b{color:var(--ink);font-weight:600}
+.ghost{background:none;border:1px solid var(--line);border-radius:8px;padding:3px 8px;font-size:12px;color:var(--mute);white-space:nowrap}
+.panel{padding:10px 12px;background:var(--card);border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:7px;max-height:70%;overflow-y:auto}
+.panel label{font-size:12px;color:var(--mute);display:flex;flex-direction:column;gap:3px}
+.panel input,.panel select{border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:5px 8px;font-size:16px;min-width:0}
+.panel p{font-size:11.5px;color:var(--mute);margin:0}
+.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.save{border:0;border-radius:8px;background:var(--ai);color:var(--card);padding:6px 14px;font-weight:600}
+
+.feed{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:6px 10px;display:flex;flex-direction:column;gap:4px}
+.row{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:5px 9px;display:flex;flex-direction:column;gap:1px}
+.row.mine{border-left:3px solid var(--me)}
+.row.now{border-style:dashed}
+.rmeta{display:flex;gap:6px;align-items:center;font-size:10.5px;color:var(--mute);font-variant-numeric:tabular-nums}
+.chip{border:0;border-radius:4px;padding:0 6px;font-size:10.5px;font-weight:600;color:#fff;background:var(--mute)}
+.chip.me{background:var(--me)}
+.orig{font-family:var(--jp);font-size:11.5px;line-height:1.35;color:var(--mute);margin:0;overflow-wrap:anywhere}
+.main{font-size:14.5px;line-height:1.35;font-weight:500;margin:0;overflow-wrap:anywhere}
+.main.jp{font-family:var(--jp);font-size:16px}
+.yomi{font-size:11px;color:var(--me);margin:0}
+.empty{color:var(--mute);font-size:12.5px;padding:8px 2px;margin:0}
+
+.assist{background:var(--card);border-top:1px solid var(--line);padding:6px 10px;display:flex;flex-direction:column;gap:3px}
+.assist.alert{background:var(--live-soft);border-top:2px solid var(--live)}
+.ahead{display:flex;gap:6px;align-items:baseline;font-size:11.5px;color:var(--mute);margin:0}
+.assist.alert .ahead{color:var(--live);font-weight:600;font-size:12.5px}
+.ahead span{flex:1;min-width:0;overflow-wrap:anywhere}
+.ahead i{font-style:normal;font-size:10.5px;color:var(--mute);font-weight:400;white-space:nowrap}
+.reply{text-align:left;background:var(--ai-soft);border:1px solid transparent;border-radius:7px;padding:3px 8px;display:block;line-height:1.3;width:100%}
+.assist.alert .reply{background:var(--card)}
+.reply b{display:block;font-family:var(--jp);font-size:14px;line-height:1.3;font-weight:500;overflow-wrap:anywhere}
+.reply i{font-style:normal;font-size:11px;color:var(--ai)}
+.reply i+small::before{content:" · "}
+.reply small{font-size:11px;color:var(--mute)}
+.reply.said{border-color:var(--ai)}
+
+.dock{background:var(--card);border-top:1px solid var(--line);padding:6px 12px calc(8px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:5px}
+.notice{font-size:11.5px;color:var(--mute);margin:0}
+.btns{display:flex;gap:8px}
+.mic{flex:2;min-width:0;border:0;border-radius:12px;background:var(--ai);color:var(--card);font-weight:600;font-size:15px;padding:12px 6px;display:flex;align-items:center;justify-content:center;gap:9px}
+.mic .dot{width:10px;height:10px;border-radius:50%;background:currentColor}
+.mic.on{background:var(--live)}
+.mic.on .dot{animation:pulse 1.1s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.25}}
+.tome{flex:1;min-width:0;border:1px solid var(--live);background:none;color:var(--live);border-radius:12px;font-weight:600;font-size:12.5px;padding:6px}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="topic" id="topic">지금 화제: <b>아직 없음</b></div>
+  <button class="ghost" id="setBtn" type="button">설정</button>
+</header>
+
+<section class="panel" id="panel" hidden>
+  <label>Soniox API 키 (음성 인식)
+    <input id="sonioxKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="console.soniox.com 에서 발급">
+  </label>
+  <label>Anthropic API 키 (답변 추천)
+    <input id="apiKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-...">
+  </label>
+  <label>답변 추천 모델
+    <input id="model" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+  </label>
+  <label>상황
+    <input id="situation" type="text" autocomplete="off" placeholder="예: 요코초 술집 카운터, 옆자리 손님들과 합석">
+  </label>
+  <label>내 말투
+    <select id="tone">
+      <option value="정중한 です・ます체">정중하게</option>
+      <option value="친근하지만 예의 있는 말투">친근하게</option>
+      <option value="친구 사이의 반말">편하게</option>
+    </select>
+  </label>
+  <p>키는 이 기기의 사파리에만 저장됩니다. 듣는 동안 마이크 소리는 Soniox로, 받아 적은 글은 Anthropic으로 전송됩니다. 데이터는 한 시간에 약 115MB를 씁니다.</p>
+  <div class="tools">
+    <button class="save" id="saveSet" type="button">저장</button>
+    <button class="ghost" id="copyAll" type="button">기록 복사</button>
+    <button class="ghost" id="clearAll" type="button">지우기</button>
+  </div>
+</section>
+
+<main class="feed" id="feed" aria-live="off"></main>
+
+<section class="assist" id="assist">
+  <p class="ahead"><span id="ahead">지금 할 수 있는 말</span><i id="astate"></i></p>
+  <div id="replies"></div>
+</section>
+
+<footer class="dock">
+  <p class="notice" id="notice"></p>
+  <div class="btns">
+    <button class="mic" id="mic" type="button"><span class="dot"></span><span id="micLabel">계속 듣기</span></button>
+    <button class="tome" id="tome" type="button">방금 나한테<br>한 말</button>
+  </div>
+</footer>
+
+<script>
+(function(){
+  'use strict';
+  var $=function(id){return document.getElementById(id)};
+  var feed=$('feed'),notice=$('notice'),mic=$('mic'),micLabel=$('micLabel');
+  var KEY='jk-live-b-v1',KEY_A='jk-live-safari-v1';
+  var DEFAULT_MODEL='claude-haiku-5-5',STT_MODEL='stt-rt-v6',STT_URL='wss://stt-rt.soniox.com/transcribe-websocket';
+  var VERSION='B1';
+  try{
+    fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){
+      t=(t||'').trim();
+      if(/^[a-z0-9]{1,12}$/.test(t)&&t!==VERSION.toLowerCase()&&location.search.indexOf('v='+t)<0)location.replace(location.pathname+'?v='+t);
+    }).catch(function(){});
+  }catch(e){}
+
+  var cfg={sonioxKey:'',apiKey:'',model:DEFAULT_MODEL,situation:'',tone:''};
+  var segs=[],cur=null,liveOrig='',liveTr='',mine={},assist=null,seq=0;
+
+  /* ---------- 저장 ---------- */
+  function clean(k){return String(k||'').replace(/[^\x21-\x7e]/g,'')}
+  function load(){
+    try{
+      var s=JSON.parse(localStorage.getItem(KEY)||'null');
+      if(s&&s.cfg)for(var k in cfg)if(s.cfg[k]!==undefined)cfg[k]=s.cfg[k];
+      if(!cfg.apiKey){var a=JSON.parse(localStorage.getItem(KEY_A)||'null');if(a&&a.cfg&&a.cfg.apiKey)cfg.apiKey=a.cfg.apiKey}
+    }catch(e){}
+    cfg.apiKey=clean(cfg.apiKey);cfg.sonioxKey=clean(cfg.sonioxKey);
+    $('sonioxKey').value=cfg.sonioxKey;$('apiKey').value=cfg.apiKey;$('model').value=cfg.model||DEFAULT_MODEL;
+    $('situation').value=cfg.situation||'';if(cfg.tone)$('tone').value=cfg.tone;
+  }
+  function save(){try{localStorage.setItem(KEY,JSON.stringify({cfg:cfg}))}catch(e){}}
+  function pad(n){return ('0'+n).slice(-2)}
+  function now(){var d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())}
+  function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+  function badYomi(t){return /[A-Za-z぀-ヿ㐀-鿿]/.test(t||'')}
+  function isMe(s){return !!(s.said||s.lang==='ko'||mine[s.sp])}
+
+  /* ---------- 화면: 대화 ---------- */
+  var COLORS=['#4a5fb0','#a85a2a','#7a4fa3','#2f7d8a','#9a4567','#5c7a2e'];
+  function chip(s){
+    var me=isMe(s),b=el('button','chip'+(me?' me':''),me?'나':'화자 '+s.sp);b.type='button';
+    if(!me)b.style.background=COLORS[(parseInt(s.sp,10)||0)%COLORS.length];
+    if(!s.said&&s.lang!=='ko')b.onclick=function(){mine[s.sp]=!mine[s.sp];render();think(false)};
+    return b;
+  }
+  function rowOf(s,live){
+    var me=isMe(s),r=el('article','row'+(me?' mine':'')+(live?' now':''));
+    var m=el('div','rmeta');m.appendChild(chip(s));m.appendChild(el('span',null,live?'말하는 중':s.time));r.appendChild(m);
+    if(s.lang==='ko'){            /* 한국어로 한 말: 일본어를 크게 */
+      r.appendChild(el('p','orig',s.orig));
+      if(s.tr)r.appendChild(el('p','main jp',s.tr));
+      if(s.yomi&&!badYomi(s.yomi))r.appendChild(el('p','yomi',s.yomi));
+    }else{                        /* 일본어로 한 말: 한국어 뜻을 크게 */
+      r.appendChild(el('p','orig',s.orig));
+      if(s.tr)r.appendChild(el('p','main',s.tr));
+    }
+    return r;
+  }
+  var renderQueued=false;
+  function render(){if(renderQueued)return;renderQueued=true;setTimeout(draw,60)}
+  function draw(){
+    renderQueued=false;
+    feed.textContent='';
+    var liveText=(cur?cur.orig:'')+liveOrig;
+    if(liveText.trim())feed.appendChild(rowOf({sp:cur?cur.sp:'?',lang:cur?cur.lang:'',orig:liveText,tr:(cur?cur.tr:'')+liveTr,time:''},true));
+    for(var i=segs.length-1,n=0;i>=0&&n<60;i--,n++){
+      var r=rowOf(segs[i],false);if(n>0)r.style.opacity=String(Math.max(0.5,1-n*0.07));feed.appendChild(r);
+    }
+    if(!feed.children.length)feed.appendChild(el('p','empty','계속 듣기를 누르면 주변 대화를 화자별로 받아 적고, 아래에 지금 할 수 있는 말을 계속 띄웁니다.'));
+    feed.scrollTop=0;
+  }
+  /* ---------- 화면: 답변 후보 ---------- */
+  function drawAssist(){
+    var box=$('replies'),a=assist;box.textContent='';
+    $('assist').className='assist'+(a&&a.to_me?' alert':'');
+    $('ahead').textContent=a&&a.to_me?'나에게 한 말 같아요'+(a.ask?': '+a.ask:''):'지금 할 수 있는 말';
+    $('topic').textContent='';$('topic').appendChild(document.createTextNode('지금 화제: '));$('topic').appendChild(el('b',null,a&&a.topic?a.topic:'아직 없음'));
+    if(!a||!a.replies.length){box.appendChild(el('p','empty','대화가 들리면 맞장구와 이어갈 말이 여기에 뜹니다.'));return}
+    a.replies.forEach(function(r){
+      var b=el('button','reply'+(r.said?' said':''));b.type='button';
+      b.appendChild(el('b',null,r.ja));
+      if(r.yomi&&!badYomi(r.yomi))b.appendChild(el('i',null,r.yomi));
+      if(r.ko)b.appendChild(el('small',null,r.ko));
+      b.onclick=function(){            /* 실제로 한 말로 표시: 다음 추천의 맥락에 들어간다 */
+        if(r.said)return;r.said=true;
+        segs.push({id:++seq,time:now(),sp:'나',lang:'ja',orig:r.ja,tr:r.ko,said:true,closed:true});
+        render();drawAssist();
+      };
+      box.appendChild(b);
+    });
+  }
+
+  /* ---------- Claude: 맥락 파악과 답변 후보 ---------- */
+  function api(body){
+    body.model=cfg.model||DEFAULT_MODEL;
+    return fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{
+      'content-type':'application/json','x-api-key':cfg.apiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+      body:JSON.stringify(body)
+    }).then(function(res){
+      return res.json().catch(function(){return {}}).then(function(data){
+        if(!res.ok){var e=new Error((data.error&&data.error.message)||('HTTP '+res.status));e.status=res.status;throw e}
+        return data;
+      });
+    });
+  }
+  function toolInput(data){
+    var b=data.content||[];for(var i=0;i<b.length;i++)if(b[i].type==='tool_use'&&b[i].input)return b[i].input;return null;
+  }
+  var ASSIST={name:'assist',description:'주변 대화의 맥락을 정리하고 내가 지금 할 수 있는 일본어 말을 제안한다.',input_schema:{type:'object',properties:{
+    topic:{type:'string',description:'지금 대화의 화제를 한국어 15자 이내로'},
+    to_me:{type:'boolean',description:'가장 최근 말이 나에게 건넨 말이나 질문으로 보이면 true'},
+    ask:{type:'string',description:'to_me가 true일 때 그 말의 요지를 한국어 20자 이내로, 아니면 빈 문자열'},
+    replies:{type:'array',items:{type:'object',properties:{
+      ja:{type:'string',description:'내가 말할 일본어'},
+      yomi:{type:'string',description:'한글 발음 표기. 한글만 쓴다(영어 알파벳·한자·가나 금지, 외래어도 일본어 발음대로 한글로)'},
+      ko:{type:'string',description:'한국어 뜻'}},required:['ja','yomi','ko']}}},required:['topic','to_me','ask','replies']}};
+  var thinking=false,dirty=false,forceNext=false,thinkTimer=null,lastThink=0,blockedUntil=0;
+  function think(force){
+    if(force)forceNext=true;
+    clearTimeout(thinkTimer);
+    var wait=Math.max(force?0:450,2200-(Date.now()-lastThink),blockedUntil-Date.now());
+    thinkTimer=setTimeout(runThink,force?Math.max(0,blockedUntil-Date.now()):wait);
+  }
+  function transcript(){
+    return segs.slice(-14).map(function(s){
+      return '['+(isMe(s)?'나':'화자 '+s.sp)+'] '+(s.lang==='ko'?s.orig+(s.tr?' (일본어로: '+s.tr+')':''):s.orig+(s.tr?' (뜻: '+s.tr+')':''));
+    }).join('\n');
+  }
+  function runThink(){
+    if(!cfg.apiKey||!segs.length)return;
+    if(thinking){dirty=true;return}
+    thinking=true;dirty=false;lastThink=Date.now();
+    var forced=forceNext;forceNext=false;
+    $('astate').textContent='갱신 중';
+    api({max_tokens:900,tools:[ASSIST],tool_choice:{type:'tool',name:'assist'},messages:[{role:'user',content:
+      '나는 일본에 온 한국인이고 일본어가 서툴다. 아래는 내 주변에서 들리는 대화를 음성 인식한 기록이다(시끄러운 곳이라 인식 오류와 화자 뒤섞임이 있을 수 있으니 문맥으로 보정하라). [나]는 내가 한 말이다.\n'
+      +'상황: '+($('situation').value.trim()||'술집이나 식당에서 주변 사람들과 어울리는 중')+'\n내 말투: '+$('tone').value+'\n\n'
+      +'대화 기록(아래로 갈수록 최근):\n'+transcript()+'\n\n'
+      +(forced?'가장 최근의 다른 사람 말은 나에게 한 말이다. to_me를 true로 하고 그 말에 대한 답을 제안하라.\n':'[나]가 아닌 사람의 가장 최근 말이 나에게 건넨 말이나 질문인지 판단하라(한국, 여행, 외국인, 맛·술 권유, 어디서 왔는지 같은 화제나 2인칭 질문이면 가능성이 높다).\n')
+      +'replies는 정확히 4개. 평소에는 앞의 2개는 지금 흐름에 바로 끼어들 수 있는 짧은 맞장구, 뒤의 2개는 대화를 이어가는 한두 문장으로 하라. 나에게 한 말이면 앞의 2개는 그 말에 대한 서로 다른 직접적인 답, 뒤의 2개는 답에 덧붙여 대화를 이어가는 말로 하라. 모두 쉬운 일본어로 짧게.'}]
+    }).then(function(data){
+      var v=toolInput(data);if(!v)return;
+      var list=(Array.isArray(v.replies)?v.replies:[]).filter(function(r){return r&&typeof r.ja==='string'}).slice(0,4)
+        .map(function(r){return {ja:r.ja,yomi:String(r.yomi||''),ko:String(r.ko||'')}});
+      if(!list.length&&assist)list=assist.replies;
+      assist={topic:String(v.topic||''),to_me:!!v.to_me||forced,ask:String(v.ask||''),replies:list};
+      $('astate').textContent='';drawAssist();
+    }).catch(function(e){
+      if(e.status===401||e.status===403)notice.textContent='Anthropic API 키가 올바르지 않습니다. 설정에서 확인해 주세요.';
+      else if(e.status===404)notice.textContent='답변 추천 모델 이름을 찾을 수 없습니다. 설정에서 확인해 주세요.';
+      else if(e.status===429||e.status===529)blockedUntil=Date.now()+10000;
+      $('astate').textContent=e.status?'추천 실패 ('+e.status+')':'추천 연결 실패';
+    }).then(function(){thinking=false;if(dirty||forceNext)think(forceNext)});
+  }
+  /* 내가 한국어로 한 말: 번역된 일본어의 한글 발음을 붙인다 */
+  var YM={name:'yomi',description:'일본어 문장의 한글 발음을 적는다.',input_schema:{type:'object',properties:{yomi:{type:'string',description:'한글로만 적은 발음'}},required:['yomi']}};
+  function addYomi(s){
+    if(!cfg.apiKey||!s.tr||s.yomi||s.yomiAsked)return;
+    s.yomiAsked=true;
+    api({max_tokens:300,tools:[YM],tool_choice:{type:'tool',name:'yomi'},messages:[{role:'user',content:
+      '다음 일본어 문장의 발음을 한글로만 적어라. 한글, 띄어쓰기, 문장부호만 쓰고 영어 알파벳·한자·가나는 쓰지 마라. 외래어도 일본어 발음 그대로 한글로 적는다.\n'+s.tr}]
+    }).then(function(data){var v=toolInput(data);if(v&&v.yomi&&!badYomi(v.yomi)){s.yomi=String(v.yomi);render()}}).catch(function(){});
+  }
+
+  /* ---------- Soniox: 마이크 소리를 보내고 글자를 받는다 ---------- */
+  var want=false,ws=null,wsOpen=false,stream=null,actx=null,proc=null,srcNode=null,gain=null,wake=null;
+  var retries=0,legacyAuth=false,idleTimer=null,gotAny=false,sentBytes=0;
+  function setMic(state){
+    mic.classList.toggle('on',want);
+    micLabel.textContent=want?(state||'듣는 중 · 누르면 멈춤'):'계속 듣기';
+  }
+  function closeCur(){
+    clearTimeout(idleTimer);
+    if(!cur)return;
+    var s=cur;cur=null;
+    if(!s.orig.trim())return;
+    s.closed=true;s.time=now();segs.push(s);if(segs.length>300)segs.splice(0,segs.length-300);
+    render();
+    if(s.lang==='ko')setTimeout(function(){addYomi(s)},900);
+    else if(!isMe(s))think(false);
+  }
+  function lastSeg(){return segs.length?segs[segs.length-1]:null}
+  function onTokens(tokens){
+    liveOrig='';liveTr='';
+    for(var i=0;i<tokens.length;i++){
+      var t=tokens[i],text=t.text||'',tr=t.translation_status==='translation';
+      if(!t.is_final){if(tr)liveTr+=text;else if(text!=='<end>'&&text!=='<fin>')liveOrig+=text;continue}
+      if(text==='<end>'||text==='<fin>'){closeCur();continue}
+      if(tr){
+        var target=cur&&cur.orig?cur:lastSeg();
+        if(target&&!target.said){target.tr+=text;if(target.closed&&target.lang==='ko'){target.yomiAsked=false;target.yomi='';clearTimeout(target.yt);target.yt=setTimeout(function(x){return function(){addYomi(x)}}(target),900)}}
+        continue;
+      }
+      var sp=String(t.speaker||'?');
+      if(cur&&cur.orig&&cur.sp!==sp)closeCur();
+      if(!cur)cur={id:++seq,time:now(),sp:sp,lang:t.language||'',orig:'',tr:''};
+      cur.orig+=text;if(t.language)cur.lang=t.language;
+    }
+    clearTimeout(idleTimer);
+    if(cur&&cur.orig)idleTimer=setTimeout(closeCur,1800);
+    render();
+  }
+  function connect(){
+    if(!want)return;
+    wsOpen=false;gotAny=false;
+    try{ws=legacyAuth?new WebSocket(STT_URL):new WebSocket(STT_URL,['soniox-api-key',cfg.sonioxKey])}
+    catch(e){fail('음성 인식 서버에 연결하지 못했습니다. ('+(e&&e.name||'오류')+')');return}
+    ws.binaryType='arraybuffer';
+    var mine_ws=ws;
+    ws.onopen=function(){
+      var c={model:STT_MODEL,audio_format:'pcm_s16le',sample_rate:16000,num_channels:1,
+        language_hints:['ja','ko'],enable_speaker_diarization:true,enable_language_identification:true,enable_endpoint_detection:true,
+        translation:{type:'two_way',language_a:'ja',language_b:'ko'}};
+      var sit=$('situation').value.trim();if(sit)c.context={general:[{key:'setting',value:sit}]};
+      if(legacyAuth)c.api_key=cfg.sonioxKey;
+      ws.send(JSON.stringify(c));wsOpen=true;setMic();
+      notice.textContent='듣는 중입니다. 화면을 켜 둔 동안 계속 받아 적습니다.';
+    };
+    ws.onmessage=function(ev){
+      var d;try{d=JSON.parse(ev.data)}catch(e){return}
+      if(d.error_code||d.error_message){
+        var code=d.error_code,msg=d.error_message||d.error_type||'';
+        if(code===401||code===403)fail('Soniox API 키가 올바르지 않습니다. 설정에서 확인해 주세요.');
+        else if(code===402)fail('Soniox 잔액이 부족합니다. console.soniox.com 에서 충전해 주세요.');
+        else if(code===429)fail('Soniox 요청 한도를 넘었습니다. 잠시 뒤 다시 눌러 주세요.');
+        else fail('음성 인식 오류 ('+code+'): '+msg);
+        return;
+      }
+      if(d.tokens){gotAny=true;retries=0;onTokens(d.tokens)}
+    };
+    ws.onclose=function(ev){
+      if(mine_ws!==ws)return;
+      wsOpen=false;
+      if(!want)return;
+      if(!gotAny&&!legacyAuth&&retries===0&&sentBytes===0){legacyAuth=true;connect();return}   /* 연결 방식 한 번 바꿔 본다 */
+      if(retries<4){retries++;setMic('다시 연결 중 · 누르면 멈춤');setTimeout(connect,800*retries);return}
+      fail('음성 인식 연결이 계속 끊깁니다. Soniox 키와 인터넷 연결을 확인해 주세요. (코드 '+(ev&&ev.code)+')');
+    };
+    ws.onerror=function(){};
+  }
+  /* 마이크 소리를 16kHz 16비트로 줄여 보낸다 */
+  var carry=new Float32Array(0),frac=0,ratio=3;
+  function down(input){
+    var buf=new Float32Array(carry.length+input.length);buf.set(carry,0);buf.set(input,carry.length);
+    var n=Math.floor((buf.length-frac)/ratio);if(n<=0){carry=buf;return null}
+    var out=new Int16Array(n);
+    for(var i=0;i<n;i++){
+      var a=frac+i*ratio,s0=Math.floor(a),s1=Math.min(buf.length,Math.max(s0+1,Math.floor(a+ratio))),sum=0;
+      for(var j=s0;j<s1;j++)sum+=buf[j];
+      var v=sum/(s1-s0);v=v>1?1:v<-1?-1:v;out[i]=v<0?v*32768:v*32767;
+    }
+    var used=frac+n*ratio,keep=Math.floor(used);
+    carry=buf.slice(keep);frac=used-keep;
+    return out;
+  }
+  function startAudio(){
+    var AC=window.AudioContext||window.webkitAudioContext;
+    actx=new AC();
+    var resumed=actx.state==='suspended'&&actx.resume?actx.resume():Promise.resolve();
+    return Promise.resolve(resumed).then(function(){
+      return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:true,autoGainControl:true,channelCount:1}});
+    }).then(function(s){
+      stream=s;ratio=actx.sampleRate/16000;carry=new Float32Array(0);frac=0;
+      srcNode=actx.createMediaStreamSource(s);
+      proc=actx.createScriptProcessor(4096,1,1);
+      gain=actx.createGain();gain.gain.value=0;
+      proc.onaudioprocess=function(e){
+        if(!want||!wsOpen||!ws||ws.readyState!==1)return;
+        var out=down(e.inputBuffer.getChannelData(0));
+        if(out&&out.length){try{ws.send(out.buffer);sentBytes+=out.byteLength}catch(err){}}
+      };
+      srcNode.connect(proc);proc.connect(gain);gain.connect(actx.destination);
+    });
+  }
+  function stopAudio(){
+    try{if(proc){proc.onaudioprocess=null;proc.disconnect()}}catch(e){}
+    try{if(srcNode)srcNode.disconnect()}catch(e){}
+    try{if(gain)gain.disconnect()}catch(e){}
+    try{if(stream)stream.getTracks().forEach(function(t){t.stop()})}catch(e){}
+    try{if(actx)actx.close()}catch(e){}
+    proc=srcNode=gain=stream=actx=null;
+  }
+  function stop(msg){
+    want=false;clearTimeout(idleTimer);
+    try{if(ws&&ws.readyState===1)ws.send('')}catch(e){}
+    var old=ws;setTimeout(function(){try{if(old)old.close()}catch(e){}},1500);
+    stopAudio();closeCur();liveOrig='';liveTr='';
+    try{if(wake){wake.release();wake=null}}catch(e){}
+    setMic();render();notice.textContent=msg||'듣기를 멈췄습니다.';
+  }
+  function fail(msg){stop(msg)}
+  var framed=false;try{framed=window.self!==window.top}catch(e){framed=true}
+  mic.onclick=function(){
+    if(framed){notice.textContent='지금은 Claude 화면 안에서 열려 있어 마이크가 막혀 있습니다. 사파리에서 github.io 주소로 직접 열어 주세요.';return}
+    if(want){stop();return}
+    if(!cfg.sonioxKey){$('panel').hidden=false;notice.textContent='설정에 Soniox API 키를 넣어 주세요.';return}
+    if(!navigator.mediaDevices||!(window.AudioContext||window.webkitAudioContext)){notice.textContent='이 브라우저는 마이크 입력을 지원하지 않습니다.';return}
+    want=true;retries=0;sentBytes=0;setMic('마이크 여는 중');
+    try{if(navigator.wakeLock)navigator.wakeLock.request('screen').then(function(w){wake=w},function(){})}catch(e){}
+    startAudio().then(function(){if(want){setMic('연결 중 · 누르면 멈춤');connect()}}).catch(function(e){
+      fail(e&&e.name==='NotAllowedError'?'마이크 권한이 꺼져 있습니다. 아이폰 설정 > 앱 > Safari > 마이크를 허용해 주세요.':'마이크를 열지 못했습니다. ('+((e&&e.name)||'오류')+')');
+    });
+    if(!cfg.apiKey)notice.textContent='답변 추천을 받으려면 설정에 Anthropic API 키도 넣어 주세요.';
+  };
+  document.addEventListener('visibilitychange',function(){
+    if(document.visibilityState!=='visible'||!want)return;
+    try{if(actx&&actx.state==='suspended')actx.resume()}catch(e){}
+    try{if(navigator.wakeLock)navigator.wakeLock.request('screen').then(function(w){wake=w},function(){})}catch(e){}
+    if(!ws||ws.readyState>1){retries=0;connect()}
+  });
+  $('tome').onclick=function(){
+    if(!segs.length){notice.textContent='아직 들은 말이 없습니다.';return}
+    if(!cfg.apiKey){$('panel').hidden=false;notice.textContent='설정에 Anthropic API 키를 넣어 주세요.';return}
+    closeCur();think(true);
+  };
+
+  /* ---------- 설정, 기록 ---------- */
+  $('setBtn').onclick=function(){$('panel').hidden=!$('panel').hidden};
+  $('saveSet').onclick=function(){
+    cfg.sonioxKey=clean($('sonioxKey').value);cfg.apiKey=clean($('apiKey').value);$('sonioxKey').value=cfg.sonioxKey;$('apiKey').value=cfg.apiKey;
+    cfg.model=$('model').value.trim()||DEFAULT_MODEL;cfg.situation=$('situation').value;cfg.tone=$('tone').value;
+    save();$('panel').hidden=true;legacyAuth=false;
+    notice.textContent=cfg.apiKey&&cfg.apiKey.indexOf('sk-ant-')!==0?'저장했습니다. 다만 Anthropic 키가 sk-ant- 로 시작하지 않습니다.':'설정을 저장했습니다.';
+  };
+  function copy(text,ok,no){try{navigator.clipboard.writeText(text).then(ok,no||ok)}catch(e){(no||ok)()}}
+  $('copyAll').onclick=function(){
+    var btn=this,txt=segs.map(function(s){return '['+s.time+'] '+(isMe(s)?'나':'화자 '+s.sp)+': '+s.orig+(s.tr?'\n→ '+s.tr:'')}).join('\n\n');
+    var back=function(){setTimeout(function(){btn.textContent='기록 복사'},1500)};
+    if(!txt){btn.textContent='기록 없음';back();return}
+    copy(txt,function(){btn.textContent='복사됨';back()},function(){btn.textContent='복사 실패';back()});
+  };
+  var armed=false;
+  $('clearAll').onclick=function(){
+    var btn=this;
+    if(!armed){armed=true;btn.textContent='한 번 더 누르면 삭제';setTimeout(function(){armed=false;btn.textContent='지우기'},3000);return}
+    armed=false;btn.textContent='지우기';segs=[];cur=null;assist=null;mine={};render();drawAssist();
+  };
+
+  load();draw();drawAssist();
+  if(framed)notice.textContent='지금은 Claude 화면 안에서 열려 있어 마이크가 막혀 있습니다. 사파리에서 github.io 주소로 직접 열어 주세요.';
+  else if(location.protocol!=='https:'&&location.hostname!=='localhost')notice.textContent='마이크는 https 주소에서만 켜집니다.';
+  else if(!cfg.sonioxKey){notice.textContent='처음이면 설정에서 Soniox 키를 넣어 주세요. ('+VERSION+')';$('panel').hidden=false}
+  else notice.textContent='계속 듣기를 누르면 주변 대화를 듣기 시작합니다. ('+VERSION+')';
+})();
+</script>
+</body>
+</html>
