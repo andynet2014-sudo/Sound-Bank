@@ -57,6 +57,10 @@ button{cursor:pointer}
 .yomi{font-size:12px;color:var(--me);margin:0}
 .acts{display:flex;gap:6px;margin-top:2px}
 .jyomi{font-size:11px;line-height:1.35;color:var(--ai);margin:0;overflow-wrap:anywhere}
+.parts{display:flex;flex-direction:column;gap:0;margin-top:2px}
+.part{font-size:12px;line-height:1.45;color:var(--mute);margin:0;overflow-wrap:anywhere}
+.part b{font-family:var(--jp);font-weight:600;color:var(--ink)}
+.tip{font-size:11.5px;line-height:1.4;color:var(--mute);font-style:italic;margin:2px 0 0;overflow-wrap:anywhere}
 .gloss{font-size:11px;line-height:1.4;color:var(--mute);margin:0;overflow-wrap:anywhere}
 .gloss b{font-family:var(--jp);font-weight:500;color:var(--ink)}
 .rwait{font-size:11.5px;color:var(--mute);margin:0}
@@ -86,8 +90,11 @@ button{cursor:pointer}
   <label>Anthropic API 키
     <input id="apiKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-...">
   </label>
-  <label>번역 모델
+  <label>듣기 번역 모델 (빠름 우선)
     <input id="model" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+  </label>
+  <label>내 말 → 일본어 모델 (자연스러움 우선)
+    <input id="sayModel" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
   </label>
   <label class="row"><input id="recOn" type="checkbox"> 음성도 함께 녹음 (켜면 아이폰에서 인식이 멈출 수 있음)</label>
   <p>키는 이 기기의 사파리에만 저장되고, 번역할 때 Anthropic으로만 전송됩니다. 사용 한도를 낮게 건 전용 키를 권장합니다.</p>
@@ -132,7 +139,7 @@ button{cursor:pointer}
   var feed=$('feed'),partial=$('partial'),notice=$('notice'),mic=$('mic'),micLabel=$('micLabel');
   var KEY='jk-live-safari-v1';
   var DEFAULT_MODEL='claude-haiku-5-5';
-  var VERSION='버전 L';
+  var VERSION='버전 M';
   /* 같은 주소로 열어도 새 버전을 받게 한다: 서버의 version.txt가 다르면 그 버전 주소로 한 번 옮긴다 */
   try{
     fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){
@@ -140,7 +147,8 @@ button{cursor:pointer}
       if(/^[a-z0-9]{1,12}$/.test(t)&&t!==VERSION.slice(-1).toLowerCase()&&location.search.indexOf('v='+t)<0)location.replace(location.pathname+'?v='+t);
     }).catch(function(){});
   }catch(e){}
-  var cfg={apiKey:'',model:DEFAULT_MODEL,recOn:false,situation:'',tone:'',v:3};
+  var SAY_MODEL='claude-sonnet-5-5';
+  var cfg={apiKey:'',model:DEFAULT_MODEL,sayModel:SAY_MODEL,recOn:false,situation:'',tone:'',v:3};
   var cards=[],busy=false,blockedUntil=0,kickTimer=null;
 
   var EXAMPLE={example:true,time:'',ja:'ご注文はお決まりですか？',yomi:'고추-몬와 오키마리데스카?',words:[{ja:'注文',yomi:'추-몬',ko:'주문'},{ja:'決まり',yomi:'키마리',ko:'정해짐'}],ko:'주문 정하셨나요?',status:'done',replies:[
@@ -158,7 +166,7 @@ button{cursor:pointer}
       }
     }catch(e){}
     cfg.apiKey=String(cfg.apiKey||'').replace(/[^\x21-\x7e]/g,'');
-    $('apiKey').value=cfg.apiKey;$('model').value=cfg.model||DEFAULT_MODEL;$('recOn').checked=!!cfg.recOn;
+    $('apiKey').value=cfg.apiKey;$('model').value=cfg.model||DEFAULT_MODEL;$('sayModel').value=cfg.sayModel||SAY_MODEL;$('recOn').checked=!!cfg.recOn;
     $('situation').value=cfg.situation||'';if(cfg.tone)$('tone').value=cfg.tone;
   }
   function save(){
@@ -186,8 +194,17 @@ button{cursor:pointer}
         card.appendChild(el('p','src',c.src));
         if(c.status==='done'){
           card.appendChild(el('p','out',c.ja));
-          if(c.yomi)card.appendChild(el('p','yomi',c.yomi));
-          if(c.words&&c.words.length)card.appendChild(gloss(c.words));
+          if(c.yomi)card.appendChild(el('p','yomi','('+c.yomi+')'));
+          if(c.words&&c.words.length){
+            var pl=el('div','parts');
+            c.words.forEach(function(w){
+              var ln=el('p','part');ln.appendChild(el('b',null,w.ja));
+              ln.appendChild(document.createTextNode((w.yomi&&!badYomi(w.yomi)?'('+w.yomi+')':'')+' '+w.ko));
+              pl.appendChild(ln);
+            });
+            card.appendChild(pl);
+          }
+          if(c.tip)card.appendChild(el('p','tip',c.tip));
           var acts=el('div','acts');
           var sp=el('button','ghost','소리로 읽기');sp.type='button';sp.onclick=function(){speak(c.ja)};acts.appendChild(sp);
           var cp=el('button','ghost','복사');cp.type='button';cp.onclick=function(){copy(c.ja,function(){cp.textContent='복사됨'})};acts.appendChild(cp);
@@ -275,7 +292,7 @@ button{cursor:pointer}
     return '대화 상황: '+($('situation').value.trim()||'알 수 없음')+'\n'+(hist?'이전 대화:\n'+hist+'\n':'');
   }
   function api(body){
-    body.model=cfg.model||DEFAULT_MODEL;
+    body.model=body.model||cfg.model||DEFAULT_MODEL;
     return fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{
       'content-type':'application/json','x-api-key':cfg.apiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
       body:JSON.stringify(body)
@@ -304,18 +321,22 @@ button{cursor:pointer}
       card.replies=list;card.rState=list.length?'done':'error';save();repairYomi(list);
     }).catch(function(){card.rState='error'}).then(render);
   }
-  var SAY={name:'say',description:'내가 한국어로 한 말을 상대방에게 할 일본어로 옮긴다.',input_schema:{type:'object',properties:{
-    ja:{type:'string',description:'자연스러운 일본어 문장'},yomi:{type:'string',description:'그 일본어의 한글 발음 표기. 한글만 쓴다(영어 알파벳·한자·가나 금지, 외래어도 일본어 발음대로 한글로)'},
-    words:{type:'array',items:{type:'object',properties:{ja:{type:'string',description:'일본어 문장에 쓴 단어(표기 그대로)'},yomi:{type:'string',description:'그 단어의 한글 발음(한글만)'},ko:{type:'string',description:'짧은 한국어 뜻'}},required:['ja','yomi','ko']}}},required:['ja','yomi','words']}};
+  var SAY={name:'say',description:'내가 한국어로 한 말을, 그 상황에서 일본 사람이 실제로 쓰는 자연스러운 일본어로 바꾼다.',input_schema:{type:'object',properties:{
+    ja:{type:'string',description:'상대방에게 그대로 말할 일본어. 한 문장, 필요하면 두 문장'},
+    yomi:{type:'string',description:'그 일본어 전체의 한글 발음 표기. 한글만 쓴다(영어 알파벳·한자·가나 금지, 외래어도 일본어 발음대로 한글로)'},
+    words:{type:'array',items:{type:'object',properties:{ja:{type:'string',description:'ja를 이루는 구절(표기 그대로)'},yomi:{type:'string',description:'그 구절의 한글 발음(한글만)'},ko:{type:'string',description:'그 구절의 한국어 뜻'}},required:['ja','yomi','ko']}},
+    tip:{type:'string',description:'언제 어떻게 쓰는 말인지, 또는 더 자연스러운 다른 말이 있으면 그것을 한국어 한 줄(40자 이내)로. 없으면 빈 문자열'}},required:['ja','yomi','words','tip']}};
   function sayJob(card){
-    return api({max_tokens:600,tools:[SAY],tool_choice:{type:'tool',name:'say'},messages:[{role:'user',content:
-      '나는 한국인이고 일본인과 대화 중이다. 내가 한국어로 한 말(음성 인식 텍스트라 오류가 있을 수 있다)을 상대방에게 그대로 말할 수 있는 일본어로 옮겨라. 뜻을 보태지 마라. 말투 지시가 쉬운 표현이면 뜻이 통하는 가장 짧고 쉬운 문장으로 줄여도 된다. words에는 네가 쓴 일본어 문장의 핵심 단어를 최대 4개, ja는 문장에 쓴 표기 그대로, ko는 8자 이내의 짧은 뜻으로 적어라(조사 제외).\n'
+    return api({model:cfg.sayModel||SAY_MODEL,max_tokens:900,tools:[SAY],tool_choice:{type:'tool',name:'say'},messages:[{role:'user',content:
+      '나는 일본을 여행 중인 한국인이다. 내가 한국어로 한 말(음성 인식 텍스트라 오류가 있을 수 있다)을 일본인에게 할 일본어로 바꿔라.\n'
+      +'단어를 하나씩 옮긴 직역은 하지 마라. 내가 전하려는 뜻을 파악해서, 그 상황에서 일본 사람이 실제로 입으로 하는 말로 바꿔라. 그 상황에 정해진 인사말이나 관용 표현이 있으면 그것을 써라(예: 식당에서 "다 먹었습니다"는 「ごちそうさまでした」, "두 명입니다"는 「二人です」, "계산해 주세요"는 「お会計お願いします」). 뜻을 살리는 데 필요하면 두 문장까지 써도 되지만, 내가 하지 않은 내용은 보태지 마라.\n'
+      +'words에는 ja를 뜻 단위 구절로 나눠 순서대로 최대 4개 적어라(각 구절의 표기 그대로, 한글 발음, 한국어 뜻). tip에는 이 말을 언제 어떻게 쓰는지 한 줄로 적어라.\n'
       +context(card)+'말투: '+$('tone').value+'\n내가 한 말: '+card.src}]
     }).then(function(data){
       var blocks=data.content||[],v=null;
       for(var i=0;i<blocks.length;i++)if(blocks[i].type==='tool_use'&&blocks[i].input){v=blocks[i].input;break}
       if(!v||typeof v.ja!=='string'||!v.ja.trim()){var fe=new Error('empty');fe.format=true;throw fe}
-      card.ja=v.ja.trim();card.yomi=String(v.yomi||'');
+      card.ja=v.ja.trim();card.yomi=String(v.yomi||'');card.tip=String(v.tip||'').trim();
       card.words=(Array.isArray(v.words)?v.words:[]).filter(function(w){return w&&typeof w.ja==='string'&&typeof w.ko==='string'}).slice(0,4).map(function(w){return {ja:w.ja,yomi:String(w.yomi||''),ko:w.ko}});
       card.status='done';save();repairYomi([card]);
     });
@@ -553,7 +574,7 @@ button{cursor:pointer}
   $('situation').addEventListener('change',save);$('tone').addEventListener('change',save);
   $('setBtn').onclick=function(){$('panel').hidden=!$('panel').hidden};
   $('saveSet').onclick=function(){
-    cfg.apiKey=$('apiKey').value.replace(/[^\x21-\x7e]/g,'');$('apiKey').value=cfg.apiKey;cfg.model=$('model').value.trim()||DEFAULT_MODEL;cfg.recOn=$('recOn').checked;
+    cfg.apiKey=$('apiKey').value.replace(/[^\x21-\x7e]/g,'');$('apiKey').value=cfg.apiKey;cfg.model=$('model').value.trim()||DEFAULT_MODEL;cfg.sayModel=$('sayModel').value.trim()||SAY_MODEL;cfg.recOn=$('recOn').checked;
     save();$('panel').hidden=true;
     notice.textContent=cfg.apiKey&&cfg.apiKey.indexOf('sk-ant-')!==0?'저장했습니다. 다만 키가 sk-ant- 로 시작하지 않습니다. 복사한 값을 다시 확인해 주세요.':'설정을 저장했습니다.';
     cards.forEach(function(c){if(c.status==='error')c.status='waiting'});render();kick(0);
