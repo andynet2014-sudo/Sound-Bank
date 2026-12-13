@@ -131,7 +131,7 @@ button{cursor:pointer}
   var feed=$('feed'),partial=$('partial'),notice=$('notice'),mic=$('mic'),micLabel=$('micLabel');
   var KEY='jk-live-safari-v1';
   var DEFAULT_MODEL='claude-haiku-5-5';
-  var VERSION='버전 I';
+  var VERSION='버전 J';
   /* 같은 주소로 열어도 새 버전을 받게 한다: 서버의 version.txt가 다르면 그 버전 주소로 한 번 옮긴다 */
   try{
     fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){
@@ -186,6 +186,7 @@ button{cursor:pointer}
         if(c.status==='done'){
           card.appendChild(el('p','out',c.ja));
           if(c.yomi)card.appendChild(el('p','yomi',c.yomi));
+          if(c.words&&c.words.length)card.appendChild(gloss(c.words));
           var acts=el('div','acts');
           var sp=el('button','ghost','소리로 읽기');sp.type='button';sp.onclick=function(){speak(c.ja)};acts.appendChild(sp);
           var cp=el('button','ghost','복사');cp.type='button';cp.onclick=function(){copy(c.ja,function(){cp.textContent='복사됨'})};acts.appendChild(cp);
@@ -213,9 +214,7 @@ button{cursor:pointer}
         card.appendChild(retry);
       }else card.appendChild(el('p','ko wait',c.status==='working'?'번역하는 중…':'대기 중…'));
       if(c.words&&c.words.length){
-        var g=el('p','gloss');
-        c.words.forEach(function(w,k){if(k)g.appendChild(document.createTextNode(' · '));g.appendChild(el('b',null,w.ja));g.appendChild(document.createTextNode(' '+w.ko))});
-        card.appendChild(g);
+        card.appendChild(gloss(c.words));
       }
       if(c.replies&&c.replies.length){
         var det=el('details','replies');det.open=i===0;
@@ -241,6 +240,11 @@ button{cursor:pointer}
       feed.appendChild(card);
     });
     feed.scrollTop=0;
+  }
+  function gloss(words){
+    var g=el('p','gloss');
+    words.forEach(function(w,k){if(k)g.appendChild(document.createTextNode(' · '));g.appendChild(el('b',null,w.ja));g.appendChild(document.createTextNode(' '+w.ko))});
+    return g;
   }
   var recs=[];
   function renderRecs(){
@@ -300,16 +304,19 @@ button{cursor:pointer}
     }).catch(function(){card.rState='error'}).then(render);
   }
   var SAY={name:'say',description:'내가 한국어로 한 말을 상대방에게 할 일본어로 옮긴다.',input_schema:{type:'object',properties:{
-    ja:{type:'string',description:'자연스러운 일본어 문장'},yomi:{type:'string',description:'그 일본어의 한글 발음 표기. 한글만 쓴다(영어 알파벳·한자·가나 금지, 외래어도 일본어 발음대로 한글로)'}},required:['ja','yomi']}};
+    ja:{type:'string',description:'자연스러운 일본어 문장'},yomi:{type:'string',description:'그 일본어의 한글 발음 표기. 한글만 쓴다(영어 알파벳·한자·가나 금지, 외래어도 일본어 발음대로 한글로)'},
+    words:{type:'array',items:{type:'object',properties:{ja:{type:'string',description:'일본어 문장에 쓴 단어(표기 그대로)'},ko:{type:'string',description:'짧은 한국어 뜻'}},required:['ja','ko']}}},required:['ja','yomi','words']}};
   function sayJob(card){
-    return api({max_tokens:400,tools:[SAY],tool_choice:{type:'tool',name:'say'},messages:[{role:'user',content:
-      '나는 한국인이고 일본인과 대화 중이다. 내가 한국어로 한 말(음성 인식 텍스트라 오류가 있을 수 있다)을 상대방에게 그대로 말할 수 있는 일본어로 옮겨라. 뜻을 보태거나 빼지 마라.\n'
+    return api({max_tokens:600,tools:[SAY],tool_choice:{type:'tool',name:'say'},messages:[{role:'user',content:
+      '나는 한국인이고 일본인과 대화 중이다. 내가 한국어로 한 말(음성 인식 텍스트라 오류가 있을 수 있다)을 상대방에게 그대로 말할 수 있는 일본어로 옮겨라. 뜻을 보태거나 빼지 마라. words에는 네가 쓴 일본어 문장의 핵심 단어를 최대 4개, ja는 문장에 쓴 표기 그대로, ko는 8자 이내의 짧은 뜻으로 적어라(조사 제외).\n'
       +context(card)+'말투: '+$('tone').value+'\n내가 한 말: '+card.src}]
     }).then(function(data){
       var blocks=data.content||[],v=null;
       for(var i=0;i<blocks.length;i++)if(blocks[i].type==='tool_use'&&blocks[i].input){v=blocks[i].input;break}
       if(!v||typeof v.ja!=='string'||!v.ja.trim()){var fe=new Error('empty');fe.format=true;throw fe}
-      card.ja=v.ja.trim();card.yomi=String(v.yomi||'');card.status='done';save();repairYomi([card]);
+      card.ja=v.ja.trim();card.yomi=String(v.yomi||'');
+      card.words=(Array.isArray(v.words)?v.words:[]).filter(function(w){return w&&typeof w.ja==='string'&&typeof w.ko==='string'}).slice(0,4).map(function(w){return {ja:w.ja,ko:w.ko}});
+      card.status='done';save();repairYomi([card]);
     });
   }
   function speak(text){
