@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>일본어 실시간 통역</title>
 <style>
-:root{--bg:#f3f4f7;--card:#fff;--ink:#171c2b;--mute:#636b80;--line:#dcdfe8;--ai:#27408b;--ai-soft:#e6eaf7;--live:#c8322f;--kr:-apple-system,"Apple SD Gothic Neo",system-ui,sans-serif;--jp:"Hiragino Sans","Hiragino Kaku Gothic ProN",-apple-system,sans-serif}
-@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#10131b;--card:#191d29;--ink:#e9ebf2;--mute:#969db0;--line:#2b3142;--ai:#9db1f5;--ai-soft:#222a45;--live:#f0736f}}
+:root{--bg:#f3f4f7;--card:#fff;--ink:#171c2b;--mute:#636b80;--line:#dcdfe8;--ai:#27408b;--ai-soft:#e6eaf7;--live:#c8322f;--me:#0f6b5c;--kr:-apple-system,"Apple SD Gothic Neo",system-ui,sans-serif;--jp:"Hiragino Sans","Hiragino Kaku Gothic ProN",-apple-system,sans-serif}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#10131b;--card:#191d29;--ink:#e9ebf2;--mute:#969db0;--line:#2b3142;--ai:#9db1f5;--ai-soft:#222a45;--live:#f0736f;--me:#6fd0bd}}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:400 14px/1.45 var(--kr);display:flex;flex-direction:column}
@@ -47,6 +47,15 @@ button{cursor:pointer}
 .reply small{font-size:11px;color:var(--mute)}
 .reply em{display:none}
 .reply.said em{display:block;font-style:normal;font-size:10px;color:var(--ai);text-align:right}
+.mics{display:flex;gap:8px}
+.mics .mic{flex:1;min-width:0;font-size:14px;padding:12px 6px}
+.mic.me{background:var(--me)}
+.mic.me.on{background:var(--live)}
+.card.mine{border-left:3px solid var(--me)}
+.src{font-size:12px;color:var(--mute);margin:0;overflow-wrap:anywhere}
+.out{font-family:var(--jp);font-size:18px;line-height:1.4;font-weight:500;margin:0;overflow-wrap:anywhere}
+.yomi{font-size:12px;color:var(--me);margin:0}
+.acts{display:flex;gap:6px;margin-top:2px}
 .rwait{font-size:11.5px;color:var(--mute);margin:0}
 .reclist{display:flex;flex-direction:column;gap:6px}
 .recrow{display:flex;flex-direction:column;gap:2px}
@@ -102,7 +111,10 @@ button{cursor:pointer}
 <footer class="dock">
   <p class="partial" id="partial" aria-hidden="true"></p>
   <p class="notice" id="notice"></p>
-  <button class="mic" id="mic" type="button"><span class="dot"></span><span id="micLabel">듣기 시작</span></button>
+  <div class="mics">
+    <button class="mic" id="mic" type="button"><span class="dot"></span><span id="micLabel">일본어 듣기</span></button>
+    <button class="mic me" id="micKo" type="button"><span class="dot"></span><span id="micKoLabel">한국어로 말하기</span></button>
+  </div>
   <form class="type" id="typeForm" hidden>
     <textarea id="typed" rows="1" autocomplete="off" lang="ja" placeholder="일본어 직접 입력" aria-label="일본어 직접 입력"></textarea>
     <button type="submit">번역</button>
@@ -156,6 +168,25 @@ button{cursor:pointer}
     list.forEach(function(c,i){
       var card=el('article','card');
       if(i>0)card.style.opacity=String(Math.max(0.45,1-i*0.13));
+      if(c.me){
+        card.className='card mine';
+        var mm=el('div','meta');mm.appendChild(el('span',null,c.time));mm.appendChild(el('span',null,'나'));card.appendChild(mm);
+        card.appendChild(el('p','src',c.src));
+        if(c.status==='done'){
+          card.appendChild(el('p','out',c.ja));
+          if(c.yomi)card.appendChild(el('p','yomi',c.yomi));
+          var acts=el('div','acts');
+          var sp=el('button','ghost','소리로 읽기');sp.type='button';sp.onclick=function(){speak(c.ja)};acts.appendChild(sp);
+          var cp=el('button','ghost','복사');cp.type='button';cp.onclick=function(){copy(c.ja,function(){cp.textContent='복사됨'})};acts.appendChild(cp);
+          card.appendChild(acts);
+        }else if(c.status==='error'){
+          card.appendChild(el('p','err',c.error));
+          var rt=el('button','ghost','다시 번역');rt.type='button';
+          rt.onclick=function(){c.status='waiting';c.tries=0;render();kick(0)};
+          card.appendChild(rt);
+        }else card.appendChild(el('p','ko wait',c.status==='working'?'일본어로 바꾸는 중…':'대기 중…'));
+        feed.appendChild(card);return;
+      }
       var meta=el('div','meta');
       if(c.example)meta.appendChild(el('span','tag','예시'));
       if(c.time)meta.appendChild(el('span',null,c.time));
@@ -206,17 +237,19 @@ button{cursor:pointer}
   }
 
   /* ---------- 번역 ---------- */
-  function addUtterance(text){
+  function addUtterance(text,m){
     text=(text||'').trim();if(!text)return;
+    var me=(m||mode)==='ko';
     var last=cards[cards.length-1];
-    if(last&&last.status==='waiting')last.ja+=' '+text;
+    if(last&&last.status==='waiting'&&!!last.me===me){if(me)last.src+=' '+text;else last.ja+=' '+text}
+    else if(me)cards.push({time:now(),me:true,src:text,ja:'',yomi:'',status:'waiting'});
     else cards.push({time:now(),ja:text,ko:'',status:'waiting',replies:[]});
     render();kick(150);
   }
   function kick(delay){clearTimeout(kickTimer);kickTimer=setTimeout(run,delay)}
   function context(card){
     var hist=cards.filter(function(c){return c.status==='done'&&c!==card}).slice(-5).map(function(c){
-      return '상대: '+c.ja+(c.said?'\n나: '+c.said:'')}).join('\n');
+      return c.me?'나: '+c.ja:'상대: '+c.ja+(c.said?'\n나: '+c.said:'')}).join('\n');
     return '대화 상황: '+($('situation').value.trim()||'알 수 없음')+'\n'+(hist?'이전 대화:\n'+hist+'\n':'');
   }
   function api(body){
@@ -249,6 +282,27 @@ button{cursor:pointer}
       card.replies=list;card.rState=list.length?'done':'error';save();
     }).catch(function(){card.rState='error'}).then(render);
   }
+  var SAY={name:'say',description:'내가 한국어로 한 말을 상대방에게 할 일본어로 옮긴다.',input_schema:{type:'object',properties:{
+    ja:{type:'string',description:'자연스러운 일본어 문장'},yomi:{type:'string',description:'그 일본어의 한글 발음 표기'}},required:['ja','yomi']}};
+  function sayJob(card){
+    return api({max_tokens:400,tools:[SAY],tool_choice:{type:'tool',name:'say'},messages:[{role:'user',content:
+      '나는 한국인이고 일본인과 대화 중이다. 내가 한국어로 한 말(음성 인식 텍스트라 오류가 있을 수 있다)을 상대방에게 그대로 말할 수 있는 일본어로 옮겨라. 뜻을 보태거나 빼지 마라.\n'
+      +context(card)+'말투: '+$('tone').value+'\n내가 한 말: '+card.src}]
+    }).then(function(data){
+      var blocks=data.content||[],v=null;
+      for(var i=0;i<blocks.length;i++)if(blocks[i].type==='tool_use'&&blocks[i].input){v=blocks[i].input;break}
+      if(!v||typeof v.ja!=='string'||!v.ja.trim()){var fe=new Error('empty');fe.format=true;throw fe}
+      card.ja=v.ja.trim();card.yomi=String(v.yomi||'');card.status='done';save();
+    });
+  }
+  function speak(text){
+    if(wantListen)stopListening('소리로 읽는 동안 듣기를 멈췄습니다. 이어서 들으려면 일본어 듣기를 눌러 주세요.');
+    try{
+      window.speechSynthesis.cancel();
+      var u=new SpeechSynthesisUtterance(text);u.lang='ja-JP';u.rate=0.95;
+      window.speechSynthesis.speak(u);
+    }catch(e){notice.textContent='이 기기에서는 소리로 읽을 수 없습니다.'}
+  }
   function run(){
     if(busy)return;
     if(Date.now()<blockedUntil){kick(blockedUntil-Date.now()+100);return}
@@ -256,15 +310,15 @@ button{cursor:pointer}
     if(!card)return;
     if(!cfg.apiKey){card.status='error';card.error='API 키가 없습니다. 설정에서 키를 넣고 다시 번역을 눌러 주세요.';$('panel').hidden=false;render();return}
     busy=true;card.status='working';render();
-    if(!(card.replies&&card.replies.length))suggest(card);
-    api({max_tokens:300,
+    if(!card.me&&!(card.replies&&card.replies.length))suggest(card);
+    (card.me?sayJob(card):api({max_tokens:300,
       system:'일본어 음성 인식 텍스트를 자연스러운 한국어로 번역한다. 인식 오류(동음이의어, 끊긴 문장)는 문맥으로 보정한다. 번역문만 출력하고 설명이나 따옴표는 붙이지 않는다.',
       messages:[{role:'user',content:context(card)+'번역할 말: '+card.ja}]
     }).then(function(data){
       var text=(data.content||[]).filter(function(b){return b.type==='text'}).map(function(b){return b.text}).join('').trim();
       if(!text){var fe=new Error('empty');fe.format=true;throw fe}
       card.ko=text;card.status='done';save();
-    }).catch(function(e){
+    })).catch(function(e){
       card.status='error';
       if(e.status===401||e.status===403)card.error='API 키가 올바르지 않습니다. 설정에서 키를 확인해 주세요.';
       else if(e.status===404)card.error='모델 이름을 찾을 수 없습니다. 설정에서 모델을 확인해 주세요. ('+(cfg.model||DEFAULT_MODEL)+')';
@@ -280,11 +334,19 @@ button{cursor:pointer}
   /* ---------- 듣기 (사파리 음성 인식) ---------- */
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   var rec=null,wantListen=false,listening=false,lastStart=0,quickEnds=0,stallTimer=null,interim='',doneIdx=-1,wake=null;
+  var mode='ja',micKo=$('micKo'),micKoLabel=$('micKoLabel');
   function setMic(){
-    var on=wantListen;
-    mic.classList.toggle('on',on);
-    micLabel.textContent=on?(listening?'듣는 중 · 누르면 멈춤':'다시 연결 중 · 누르면 멈춤'):'듣기 시작';
+    var on=wantListen,live=listening?'듣는 중 · 멈춤':'연결 중 · 멈춤';
+    mic.classList.toggle('on',on&&mode==='ja');micKo.classList.toggle('on',on&&mode==='ko');
+    micLabel.textContent=on&&mode==='ja'?live:'일본어 듣기';
+    micKoLabel.textContent=on&&mode==='ko'?live:'한국어로 말하기';
     if(!on)partial.textContent='';
+  }
+  function stopListening(msg){
+    wantListen=false;clearTimeout(stallTimer);clearTimeout(deafTimer);clearTimeout(startTimer);
+    try{rec.stop()}catch(e){}
+    stopRecording();setMic();releaseWake();
+    notice.textContent=msg||'듣기를 멈췄습니다.';
   }
   function takeInterim(){
     /* 사파리가 문장을 확정해 주지 않고 멈춰 있을 때: 지금까지 들은 말을 한 문장으로 넘기고 인식을 새로 시작한다 */
@@ -393,22 +455,29 @@ button{cursor:pointer}
   }
 
   var FRAMED_MSG='지금은 Claude 화면 안에서 열려 있어 마이크가 막혀 있습니다. 사파리 주소창에 github.io 주소를 직접 넣어 열어 주세요.';
-  mic.onclick=function(){
+  var HINT={ja:'일본어를 듣는 중입니다. 문장이 끝날 때마다 한국어로 번역됩니다.',ko:'한국어로 말하면 일본어로 바꿔 줍니다.'};
+  mic.onclick=function(){toggle('ja')};
+  micKo.onclick=function(){toggle('ko')};
+  function toggle(m){
     if(framed){notice.textContent=FRAMED_MSG;return}
     if(!SR){notice.textContent='이 브라우저는 음성 인식을 지원하지 않습니다. 아이폰 사파리에서 열어 주세요.';return}
+    if(wantListen&&mode===m){stopListening();return}
+    if(!rec)makeRec();
     if(wantListen){
-      wantListen=false;clearTimeout(stallTimer);clearTimeout(deafTimer);clearTimeout(startTimer);
-      try{rec.stop()}catch(e){}
-      stopRecording();setMic();releaseWake();
-      notice.textContent='듣기를 멈췄습니다.';
+      /* 듣는 언어만 바꾼다: 하던 말은 이전 언어로 넘기고 인식을 새 언어로 다시 연다 */
+      clearTimeout(stallTimer);
+      if(interim){var t=interim;interim='';addUtterance(t,mode)}
+      mode=m;rec.lang=m==='ko'?'ko-KR':'ja-JP';partial.textContent='';
+      try{rec.abort()}catch(e){}
+      setMic();notice.textContent=HINT[m];
       return;
     }
-    if(!rec)makeRec();
+    mode=m;rec.lang=m==='ko'?'ko-KR':'ja-JP';
     wantListen=true;quickEnds=0;gotResult=false;setMic();keepAwake();
-    notice.textContent=cfg.recOn?'듣는 중입니다. 음성은 녹음되고, 문장이 끝날 때마다 번역됩니다.':'듣는 중입니다. 문장이 끝날 때마다 번역됩니다.';
+    notice.textContent=HINT[m]+(cfg.recOn?' 음성도 녹음됩니다.':'');
     startRecording().then(startRec);
     if(!cfg.apiKey){$('panel').hidden=false;notice.textContent='번역하려면 설정에 API 키를 넣어 주세요.'}
-  };
+  }
   document.addEventListener('visibilitychange',function(){
     if(document.visibilityState==='visible'&&wantListen){keepAwake();if(!listening)startRec()}
   });
@@ -425,7 +494,7 @@ button{cursor:pointer}
   };
   $('copyAll').onclick=function(){
     var btn=this,txt=cards.filter(function(c){return c.status==='done'&&c.ja}).map(function(c){
-      return '['+c.time+'] '+c.ja+'\n→ '+c.ko+(c.said?'\n나: '+c.said:'')}).join('\n\n');
+      return c.me?'['+c.time+'] 나: '+c.src+'\n→ '+c.ja:'['+c.time+'] '+c.ja+'\n→ '+c.ko+(c.said?'\n나: '+c.said:'')}).join('\n\n');
     var back=function(){setTimeout(function(){btn.textContent='기록 복사'},1500)};
     if(!txt){btn.textContent='기록 없음';back();return}
     copy(txt,function(){btn.textContent='복사됨';back()},function(){btn.textContent='복사 실패';back()});
@@ -441,8 +510,8 @@ button{cursor:pointer}
   if(framed)notice.textContent='지금은 Claude 화면 안에서 열려 있어 마이크와 번역 연결이 막혀 있습니다. 이 파일을 https 주소(예: GitHub Pages)에 올린 뒤 그 주소를 사파리로 열어 주세요.';
   else if(!SR)notice.textContent='이 브라우저는 음성 인식을 지원하지 않습니다. 아이폰 사파리에서 열어 주세요.';
   else if(location.protocol!=='https:'&&location.hostname!=='localhost')notice.textContent='마이크는 https 주소에서만 켜집니다. 이 파일을 https 주소(예: GitHub Pages)에 올려서 열어 주세요.';
-  else if(!cfg.apiKey){notice.textContent='처음이면 설정에서 API 키를 넣어 주세요. (버전 D)';$('panel').hidden=false}
-  else notice.textContent='듣기 시작을 누르면 일본어를 받아 적고 번역합니다. (버전 D)';
+  else if(!cfg.apiKey){notice.textContent='처음이면 설정에서 API 키를 넣어 주세요. (버전 E)';$('panel').hidden=false}
+  else notice.textContent='일본어 듣기는 상대방 말을 한국어로, 한국어로 말하기는 내 말을 일본어로 바꿉니다. (버전 E)';
 })();
 </script>
 </body>
