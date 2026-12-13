@@ -102,6 +102,7 @@ button{cursor:pointer}
 <div class="setup">
   <input id="situation" type="text" autocomplete="off" placeholder="상황 (예: 식당 주문, 거래처 미팅)" aria-label="대화 상황">
   <select id="tone" aria-label="답변 말투">
+    <option value="일본어 초심자 여행자가 쓰는 아주 쉽고 짧은 표현. 기본 단어와 です・ます만 쓰고, 경어(敬語)와 긴 문장과 어려운 한자어는 피한다. 길게 돌려 말하지 말고 핵심만 말한다. 예: 「二人です」「これください」「大丈夫です」「トイレはどこですか」">쉽게 (여행자)</option>
     <option value="정중한 です・ます체">정중하게</option>
     <option value="비즈니스 경어(敬語)">비즈니스</option>
     <option value="친구 사이의 반말">편하게</option>
@@ -131,7 +132,7 @@ button{cursor:pointer}
   var feed=$('feed'),partial=$('partial'),notice=$('notice'),mic=$('mic'),micLabel=$('micLabel');
   var KEY='jk-live-safari-v1';
   var DEFAULT_MODEL='claude-haiku-5-5';
-  var VERSION='버전 K';
+  var VERSION='버전 L';
   /* 같은 주소로 열어도 새 버전을 받게 한다: 서버의 version.txt가 다르면 그 버전 주소로 한 번 옮긴다 */
   try{
     fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){
@@ -139,7 +140,7 @@ button{cursor:pointer}
       if(/^[a-z0-9]{1,12}$/.test(t)&&t!==VERSION.slice(-1).toLowerCase()&&location.search.indexOf('v='+t)<0)location.replace(location.pathname+'?v='+t);
     }).catch(function(){});
   }catch(e){}
-  var cfg={apiKey:'',model:DEFAULT_MODEL,recOn:false,situation:'',tone:'',v:2};
+  var cfg={apiKey:'',model:DEFAULT_MODEL,recOn:false,situation:'',tone:'',v:3};
   var cards=[],busy=false,blockedUntil=0,kickTimer=null;
 
   var EXAMPLE={example:true,time:'',ja:'ご注文はお決まりですか？',yomi:'고추-몬와 오키마리데스카?',words:[{ja:'注文',yomi:'추-몬',ko:'주문'},{ja:'決まり',yomi:'키마리',ko:'정해짐'}],ko:'주문 정하셨나요?',status:'done',replies:[
@@ -152,7 +153,7 @@ button{cursor:pointer}
     try{
       var s=JSON.parse(localStorage.getItem(KEY)||'null');
       if(s){
-        if(s.cfg){var old=s.cfg.v;for(var k in cfg)if(s.cfg[k]!==undefined)cfg[k]=s.cfg[k];if(old!==2){cfg.recOn=false;cfg.v=2}}
+        if(s.cfg){var old=s.cfg.v;for(var k in cfg)if(s.cfg[k]!==undefined)cfg[k]=s.cfg[k];if(old!==2&&old!==3)cfg.recOn=false;if(old!==3){cfg.tone='';cfg.v=3}}
         if(Array.isArray(s.cards))cards=s.cards.filter(function(c){return c.status==='done'&&c.ja});
       }
     }catch(e){}
@@ -308,7 +309,7 @@ button{cursor:pointer}
     words:{type:'array',items:{type:'object',properties:{ja:{type:'string',description:'일본어 문장에 쓴 단어(표기 그대로)'},yomi:{type:'string',description:'그 단어의 한글 발음(한글만)'},ko:{type:'string',description:'짧은 한국어 뜻'}},required:['ja','yomi','ko']}}},required:['ja','yomi','words']}};
   function sayJob(card){
     return api({max_tokens:600,tools:[SAY],tool_choice:{type:'tool',name:'say'},messages:[{role:'user',content:
-      '나는 한국인이고 일본인과 대화 중이다. 내가 한국어로 한 말(음성 인식 텍스트라 오류가 있을 수 있다)을 상대방에게 그대로 말할 수 있는 일본어로 옮겨라. 뜻을 보태거나 빼지 마라. words에는 네가 쓴 일본어 문장의 핵심 단어를 최대 4개, ja는 문장에 쓴 표기 그대로, ko는 8자 이내의 짧은 뜻으로 적어라(조사 제외).\n'
+      '나는 한국인이고 일본인과 대화 중이다. 내가 한국어로 한 말(음성 인식 텍스트라 오류가 있을 수 있다)을 상대방에게 그대로 말할 수 있는 일본어로 옮겨라. 뜻을 보태지 마라. 말투 지시가 쉬운 표현이면 뜻이 통하는 가장 짧고 쉬운 문장으로 줄여도 된다. words에는 네가 쓴 일본어 문장의 핵심 단어를 최대 4개, ja는 문장에 쓴 표기 그대로, ko는 8자 이내의 짧은 뜻으로 적어라(조사 제외).\n'
       +context(card)+'말투: '+$('tone').value+'\n내가 한 말: '+card.src}]
     }).then(function(data){
       var blocks=data.content||[],v=null;
