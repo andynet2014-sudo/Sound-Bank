@@ -131,6 +131,14 @@ button{cursor:pointer}
   var feed=$('feed'),partial=$('partial'),notice=$('notice'),mic=$('mic'),micLabel=$('micLabel');
   var KEY='jk-live-safari-v1';
   var DEFAULT_MODEL='claude-haiku-5-5';
+  var VERSION='버전 I';
+  /* 같은 주소로 열어도 새 버전을 받게 한다: 서버의 version.txt가 다르면 그 버전 주소로 한 번 옮긴다 */
+  try{
+    fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){
+      t=(t||'').trim();
+      if(/^[a-z0-9]{1,12}$/.test(t)&&t!==VERSION.slice(-1).toLowerCase()&&location.search.indexOf('v='+t)<0)location.replace(location.pathname+'?v='+t);
+    }).catch(function(){});
+  }catch(e){}
   var cfg={apiKey:'',model:DEFAULT_MODEL,recOn:false,situation:'',tone:'',v:2};
   var cards=[],busy=false,blockedUntil=0,kickTimer=null;
 
@@ -274,7 +282,7 @@ button{cursor:pointer}
     });
   }
   var TOOL={name:'suggest',description:'상대방의 말에 내가 할 수 있는 일본어 답변 3개를 제안한다.',input_schema:{type:'object',properties:{
-    replies:{type:'array',items:{type:'object',properties:{ja:{type:'string',description:'짧은 일본어 답변'},yomi:{type:'string',description:'한글 발음 표기'},ko:{type:'string',description:'한국어 뜻'}},required:['ja','yomi','ko']}}},required:['replies']}};
+    replies:{type:'array',items:{type:'object',properties:{ja:{type:'string',description:'짧은 일본어 답변'},yomi:{type:'string',description:'한글 발음 표기. 한글만 쓴다(영어 알파벳·한자·가나 금지, 외래어도 일본어 발음대로 한글로)'},ko:{type:'string',description:'한국어 뜻'}},required:['ja','yomi','ko']}}},required:['replies']}};
   /* 추천 답변: 번역과 따로, 동시에 요청한다. 번역이 먼저 화면에 뜬다. */
   function suggest(card){
     if(!cfg.apiKey||card.rState==='loading')return;
@@ -288,11 +296,11 @@ button{cursor:pointer}
       for(var i=0;i<blocks.length;i++)if(blocks[i].type==='tool_use'&&blocks[i].input){v=blocks[i].input;break}
       var list=(v&&Array.isArray(v.replies)?v.replies:[]).filter(function(r){return r&&typeof r.ja==='string'}).slice(0,3)
         .map(function(r){return {ja:r.ja,yomi:String(r.yomi||''),ko:String(r.ko||'')}});
-      card.replies=list;card.rState=list.length?'done':'error';save();
+      card.replies=list;card.rState=list.length?'done':'error';save();repairYomi(list);
     }).catch(function(){card.rState='error'}).then(render);
   }
   var SAY={name:'say',description:'내가 한국어로 한 말을 상대방에게 할 일본어로 옮긴다.',input_schema:{type:'object',properties:{
-    ja:{type:'string',description:'자연스러운 일본어 문장'},yomi:{type:'string',description:'그 일본어의 한글 발음 표기'}},required:['ja','yomi']}};
+    ja:{type:'string',description:'자연스러운 일본어 문장'},yomi:{type:'string',description:'그 일본어의 한글 발음 표기. 한글만 쓴다(영어 알파벳·한자·가나 금지, 외래어도 일본어 발음대로 한글로)'}},required:['ja','yomi']}};
   function sayJob(card){
     return api({max_tokens:400,tools:[SAY],tool_choice:{type:'tool',name:'say'},messages:[{role:'user',content:
       '나는 한국인이고 일본인과 대화 중이다. 내가 한국어로 한 말(음성 인식 텍스트라 오류가 있을 수 있다)을 상대방에게 그대로 말할 수 있는 일본어로 옮겨라. 뜻을 보태거나 빼지 마라.\n'
@@ -301,7 +309,7 @@ button{cursor:pointer}
       var blocks=data.content||[],v=null;
       for(var i=0;i<blocks.length;i++)if(blocks[i].type==='tool_use'&&blocks[i].input){v=blocks[i].input;break}
       if(!v||typeof v.ja!=='string'||!v.ja.trim()){var fe=new Error('empty');fe.format=true;throw fe}
-      card.ja=v.ja.trim();card.yomi=String(v.yomi||'');card.status='done';save();
+      card.ja=v.ja.trim();card.yomi=String(v.yomi||'');card.status='done';save();repairYomi([card]);
     });
   }
   function speak(text){
@@ -312,9 +320,24 @@ button{cursor:pointer}
       window.speechSynthesis.speak(u);
     }catch(e){notice.textContent='이 기기에서는 소리로 읽을 수 없습니다.'}
   }
+  /* 한글 발음에 영어·한자·가나가 섞이면 한 번 다시 받아 고치고, 그래도 섞이면 그 줄은 숨긴다 */
+  function badYomi(t){return /[A-Za-z\u3040-\u30ff\u3400-\u9fff]/.test(t||'')}
+  var YM={name:'yomi',description:'일본어 문장들의 한글 발음을 적는다.',input_schema:{type:'object',properties:{list:{type:'array',items:{type:'string',description:'한글로만 적은 발음'}}},required:['list']}};
+  function repairYomi(objs){
+    var bad=objs.filter(function(o){return badYomi(o.yomi)});
+    if(!bad.length)return;
+    api({max_tokens:600,tools:[YM],tool_choice:{type:'tool',name:'yomi'},messages:[{role:'user',content:
+      '다음 일본어 문장들의 발음을 한글로만 적어라. 한글, 띄어쓰기, 문장부호만 쓰고 영어 알파벳·한자·가나는 절대 쓰지 마라. 외래어도 일본어 발음 그대로 한글로 적는다(예: ガールフレンド → 가루후렌도). 입력 순서대로 같은 개수로 답하라.\n'
+      +bad.map(function(o,i){return (i+1)+'. '+o.ja}).join('\n')}]
+    }).then(function(data){
+      var blocks=data.content||[],list=[];
+      for(var i=0;i<blocks.length;i++)if(blocks[i].type==='tool_use'&&blocks[i].input&&Array.isArray(blocks[i].input.list)){list=blocks[i].input.list;break}
+      bad.forEach(function(o,i){var y=String(list[i]||'');o.yomi=badYomi(y)?'':y});
+    }).catch(function(){bad.forEach(function(o){o.yomi=''})}).then(function(){save();render()});
+  }
   var TR={name:'translate',description:'일본어 발화의 한국어 번역을 낸다.',input_schema:{type:'object',properties:{ko:{type:'string',description:'자연스러운 한국어 번역문'}},required:['ko']}};
   var NOTE={name:'annotate',description:'일본어 문장의 한글 발음과 핵심 단어 뜻을 적는다.',input_schema:{type:'object',properties:{
-    yomi:{type:'string',description:'문장 전체의 한글 발음 표기'},
+    yomi:{type:'string',description:'문장 전체의 한글 발음 표기. 한글만 쓴다(영어 알파벳·한자·가나 금지, 외래어도 일본어 발음대로 한글로)'},
     words:{type:'array',items:{type:'object',properties:{ja:{type:'string',description:'문장에 나온 단어(원문 표기)'},ko:{type:'string',description:'짧은 한국어 뜻'}},required:['ja','ko']}}},required:['yomi','words']}};
   /* 발음과 단어 풀이: 번역, 추천 답변과 따로 동시에 요청한다 */
   function annotate(card){
@@ -330,7 +353,7 @@ button{cursor:pointer}
       card.yomi=String(v.yomi||'');
       card.words=(Array.isArray(v.words)?v.words:[]).filter(function(w){return w&&typeof w.ja==='string'&&typeof w.ko==='string'}).slice(0,4)
         .map(function(w){return {ja:w.ja,ko:w.ko}});
-      card.nState='done';save();
+      card.nState='done';save();repairYomi([card]);
     }).catch(function(){card.nState='error'}).then(render);
   }
   function run(){
@@ -545,8 +568,8 @@ button{cursor:pointer}
   if(framed)notice.textContent='지금은 Claude 화면 안에서 열려 있어 마이크와 번역 연결이 막혀 있습니다. 이 파일을 https 주소(예: GitHub Pages)에 올린 뒤 그 주소를 사파리로 열어 주세요.';
   else if(!SR)notice.textContent='이 브라우저는 음성 인식을 지원하지 않습니다. 아이폰 사파리에서 열어 주세요.';
   else if(location.protocol!=='https:'&&location.hostname!=='localhost')notice.textContent='마이크는 https 주소에서만 켜집니다. 이 파일을 https 주소(예: GitHub Pages)에 올려서 열어 주세요.';
-  else if(!cfg.apiKey){notice.textContent='처음이면 설정에서 API 키를 넣어 주세요. (버전 H)';$('panel').hidden=false}
-  else notice.textContent='일본어 듣기는 상대방 말을 한국어로, 한국어로 말하기는 내 말을 일본어로 바꿉니다. (버전 H)';
+  else if(!cfg.apiKey){notice.textContent='처음이면 설정에서 API 키를 넣어 주세요. ('+VERSION+')';$('panel').hidden=false}
+  else notice.textContent='일본어 듣기는 상대방 말을 한국어로, 한국어로 말하기는 내 말을 일본어로 바꿉니다. ('+VERSION+')';
 })();
 </script>
 </body>
