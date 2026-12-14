@@ -129,6 +129,7 @@ body{background:var(--brand)}
     <button class="save" id="saveSet" type="button">저장</button>
     <button class="ghost" id="copyAll" type="button">기록 복사</button>
     <button class="ghost" id="clearAll" type="button">지우기</button>
+    <button class="ghost" id="copyRaw" type="button">진단 기록 복사</button>
   </div>
 </section>
 
@@ -154,7 +155,7 @@ body{background:var(--brand)}
   var feed=$('feed'),notice=$('notice'),mic=$('mic'),micLabel=$('micLabel');
   var KEY='jk-live-b-v1',KEY_A='jk-live-safari-v1';
   var DEFAULT_MODEL='claude-haiku-5-5',STT_MODEL='stt-rt-v6',STT_URL='wss://stt-rt.soniox.com/transcribe-websocket';
-  var VERSION='B8';
+  var VERSION='B9';
   try{
     fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){
       t=(t||'').trim();
@@ -355,6 +356,7 @@ body{background:var(--brand)}
     if(!cur)return;
     var s=cur;cur=null;
     if(!s.orig.trim())return;
+    if(/[\uac00-\ud7a3]/.test(s.orig))s.lang='ko';
     if(isFiller(s.orig)){
       /* 짧은 맞장구는 새 줄로 만들지 않고 바로 앞 줄 끝에 작게 붙인다 */
       var host=lastSeg(),a={sp:s.sp,orig:s.orig.trim(),tr:s.tr||''};
@@ -367,6 +369,11 @@ body{background:var(--brand)}
     render();
     if(s.lang==='ko')setTimeout(function(){addYomi(s)},900);
     else{annotate(s);if(!isMe(s))think(false)}
+  }
+  var raw=[];
+  function keepRaw(tk){
+    var f=tk.filter(function(t){return t.is_final}).map(function(t){return [t.text,t.speaker||'',t.language||'',t.translation_status||''].join('|')});
+    if(f.length){raw.push(new Date().toTimeString().slice(0,8)+' '+f.join(' ¦ '));if(raw.length>80)raw.shift()}
   }
   function lastSeg(){return segs.length?segs[segs.length-1]:null}
   var sink=null;
@@ -417,7 +424,7 @@ body{background:var(--brand)}
         else fail('음성 인식 오류 ('+code+'): '+msg);
         return;
       }
-      if(d.tokens){gotAny=true;retries=0;onTokens(d.tokens)}
+      if(d.tokens){gotAny=true;retries=0;keepRaw(d.tokens);onTokens(d.tokens)}
     };
     ws.onclose=function(ev){
       if(mine_ws!==ws)return;
@@ -521,6 +528,12 @@ body{background:var(--brand)}
     var btn=this,txt=segs.map(function(s){return '['+s.time+'] '+(isMe(s)?'나':'화자 '+s.sp)+': '+s.orig+(s.tr?'\n→ '+s.tr:'')}).join('\n\n');
     var back=function(){setTimeout(function(){btn.textContent='기록 복사'},1500)};
     if(!txt){btn.textContent='기록 없음';back();return}
+    copy(txt,function(){btn.textContent='복사됨';back()},function(){btn.textContent='복사 실패';back()});
+  };
+  $('copyRaw').onclick=function(){
+    var btn=this,txt='[B '+VERSION+' '+L().tag+']\n'+raw.join('\n');
+    var back=function(){setTimeout(function(){btn.textContent='진단 기록 복사'},1500)};
+    if(!raw.length){btn.textContent='기록 없음';back();return}
     copy(txt,function(){btn.textContent='복사됨';back()},function(){btn.textContent='복사 실패';back()});
   };
   var armed=false;
