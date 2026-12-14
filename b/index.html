@@ -49,6 +49,10 @@ button{cursor:pointer}
 .assist.alert .ahead{color:var(--live);font-weight:600;font-size:12.5px}
 .ahead span{flex:1;min-width:0;overflow-wrap:anywhere}
 .ahead i{font-style:normal;font-size:10.5px;color:var(--mute);font-weight:400;white-space:nowrap}
+.atog{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:2px 10px;font-size:11.5px;color:var(--mute);font-weight:500;white-space:nowrap}
+.assist.alert .atog{border-color:var(--live);color:var(--live)}
+.assist.folded #replies{display:none}
+.assist.folded{padding-top:6px;padding-bottom:6px}
 .reply{text-align:left;background:var(--ai-soft);border:1px solid transparent;border-radius:7px;padding:3px 8px;display:block;line-height:1.3;width:100%}
 .assist.alert .reply{background:var(--card)}
 .reply b{display:block;font-family:var(--jp);font-size:14px;line-height:1.3;font-weight:500;overflow-wrap:anywhere}
@@ -125,7 +129,7 @@ body{background:var(--brand)}
 <main class="feed" id="feed" aria-live="off"></main>
 
 <section class="assist" id="assist">
-  <p class="ahead"><span id="ahead">지금 할 수 있는 말</span><i id="astate"></i></p>
+  <p class="ahead"><span id="ahead">지금 할 수 있는 말</span><i id="astate"></i><button class="atog" id="atog" type="button" aria-expanded="true">숨기기</button></p>
   <div id="replies"></div>
 </section>
 
@@ -144,7 +148,7 @@ body{background:var(--brand)}
   var feed=$('feed'),notice=$('notice'),mic=$('mic'),micLabel=$('micLabel');
   var KEY='jk-live-b-v1',KEY_A='jk-live-safari-v1';
   var DEFAULT_MODEL='claude-haiku-5-5',STT_MODEL='stt-rt-v6',STT_URL='wss://stt-rt.soniox.com/transcribe-websocket';
-  var VERSION='B4';
+  var VERSION='B5';
   try{document.getElementById('ver').textContent=VERSION}catch(e){}
   try{
     fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){
@@ -153,7 +157,7 @@ body{background:var(--brand)}
     }).catch(function(){});
   }catch(e){}
 
-  var cfg={sonioxKey:'',apiKey:'',model:DEFAULT_MODEL,situation:'',tone:''};
+  var cfg={sonioxKey:'',apiKey:'',model:DEFAULT_MODEL,situation:'',tone:'',hideAssist:false};
   var segs=[],cur=null,liveOrig='',liveTr='',liveSp='?',mine={},assist=null,seq=0;
 
   /* ---------- 저장 ---------- */
@@ -217,7 +221,8 @@ body{background:var(--brand)}
   /* ---------- 화면: 답변 후보 ---------- */
   function drawAssist(){
     var box=$('replies'),a=assist;box.textContent='';
-    $('assist').className='assist'+(a&&a.to_me?' alert':'');
+    $('assist').className='assist'+(a&&a.to_me?' alert':'')+(cfg.hideAssist?' folded':'');
+    $('atog').textContent=cfg.hideAssist?'보기':'숨기기';$('atog').setAttribute('aria-expanded',cfg.hideAssist?'false':'true');
     $('ahead').textContent=a&&a.to_me?'나에게 한 말 같아요'+(a.ask?': '+a.ask:''):'지금 할 수 있는 말';
     $('topic').textContent='';$('topic').appendChild(document.createTextNode('지금 화제: '));$('topic').appendChild(el('b',null,a&&a.topic?a.topic:'아직 없음'));
     if(!a||!a.replies.length){box.appendChild(el('p','empty','대화가 들리면 맞장구와 이어갈 말이 여기에 뜹니다.'));return}
@@ -277,15 +282,15 @@ body{background:var(--brand)}
     thinking=true;dirty=false;lastThink=Date.now();
     var forced=forceNext;forceNext=false;
     $('astate').textContent='갱신 중';
-    api({max_tokens:900,tools:[ASSIST],tool_choice:{type:'tool',name:'assist'},messages:[{role:'user',content:
+    api({max_tokens:600,tools:[ASSIST],tool_choice:{type:'tool',name:'assist'},messages:[{role:'user',content:
       '나는 일본에 온 한국인이고 일본어가 서툴다. 아래는 내 주변에서 들리는 대화를 음성 인식한 기록이다(시끄러운 곳이라 인식 오류와 화자 뒤섞임이 있을 수 있으니 문맥으로 보정하라). [나]는 내가 한 말이다.\n'
       +'상황: 술집이나 식당 같은 곳에서 주변 사람들과 어울리는 중\n내 말투: 정중하지만 딱딱하지 않은 です・ます체\n\n'
       +'대화 기록(아래로 갈수록 최근):\n'+transcript()+'\n\n'
       +(forced?'가장 최근의 다른 사람 말은 나에게 한 말이다. to_me를 true로 하고 그 말에 대한 답을 제안하라.\n':'[나]가 아닌 사람의 가장 최근 말이 나에게 건넨 말이나 질문인지 판단하라(한국, 여행, 외국인, 맛·술 권유, 어디서 왔는지 같은 화제나 2인칭 질문이면 가능성이 높다).\n')
-      +'replies는 정확히 4개. 평소에는 앞의 2개는 지금 흐름에 바로 끼어들 수 있는 짧은 맞장구, 뒤의 2개는 대화를 이어가는 한두 문장으로 하라. 나에게 한 말이면 앞의 2개는 그 말에 대한 서로 다른 직접적인 답, 뒤의 2개는 답에 덧붙여 대화를 이어가는 말로 하라. 모두 쉬운 일본어로 짧게.'}]
+      +'replies는 정확히 2개. 평소에는 첫째는 지금 흐름에 바로 끼어들 수 있는 짧은 맞장구, 둘째는 대화를 이어가는 한두 문장으로 하라. 나에게 한 말이면 첫째는 그 말에 대한 짧고 직접적인 답, 둘째는 답에 한 문장을 덧붙여 대화를 이어가는 말로 하라. 모두 쉬운 일본어로 짧게.'}]
     }).then(function(data){
       var v=toolInput(data);if(!v)return;
-      var list=(Array.isArray(v.replies)?v.replies:[]).filter(function(r){return r&&typeof r.ja==='string'}).slice(0,4)
+      var list=(Array.isArray(v.replies)?v.replies:[]).filter(function(r){return r&&typeof r.ja==='string'}).slice(0,2)
         .map(function(r){return {ja:r.ja,yomi:String(r.yomi||''),ko:String(r.ko||'')}});
       if(!list.length&&assist)list=assist.replies;
       assist={topic:String(v.topic||''),to_me:!!v.to_me||forced,ask:String(v.ask||''),replies:list};
@@ -471,6 +476,7 @@ body{background:var(--brand)}
     try{if(navigator.wakeLock)navigator.wakeLock.request('screen').then(function(w){wake=w},function(){})}catch(e){}
     if(!ws||ws.readyState>1){retries=0;connect()}
   });
+  $('atog').onclick=function(){cfg.hideAssist=!cfg.hideAssist;save();drawAssist()};
   $('tome').onclick=function(){
     if(!segs.length){notice.textContent='아직 들은 말이 없습니다.';return}
     if(!cfg.apiKey){$('panel').hidden=false;notice.textContent='설정에 Anthropic API 키를 넣어 주세요.';return}
