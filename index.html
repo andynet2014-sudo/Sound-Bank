@@ -63,6 +63,7 @@ button{cursor:pointer}
 .tip{font-size:11.5px;line-height:1.4;color:var(--mute);font-style:italic;margin:2px 0 0;overflow-wrap:anywhere}
 .gloss{font-size:11px;line-height:1.4;color:var(--mute);margin:0;overflow-wrap:anywhere}
 .gloss b{font-family:var(--jp);font-weight:500;color:var(--ink)}
+.ver{font-size:10px;color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
 .rwait{font-size:11.5px;color:var(--mute);margin:0}
 .reclist{display:flex;flex-direction:column;gap:6px}
 .recrow{display:flex;flex-direction:column;gap:2px}
@@ -115,6 +116,7 @@ button{cursor:pointer}
     <option value="친구 사이의 반말">편하게</option>
   </select>
   <button class="ghost" id="setBtn" type="button">설정</button>
+  <span class="ver" id="ver"></span>
 </div>
 
 <main class="feed" id="feed" aria-live="polite"></main>
@@ -139,7 +141,8 @@ button{cursor:pointer}
   var feed=$('feed'),partial=$('partial'),notice=$('notice'),mic=$('mic'),micLabel=$('micLabel');
   var KEY='jk-live-safari-v1';
   var DEFAULT_MODEL='claude-haiku-5-5';
-  var VERSION='버전 O';
+  var VERSION='버전 P';
+  try{document.getElementById('ver').textContent=VERSION.replace('버전 ','v')}catch(e){}
   /* 같은 주소로 열어도 새 버전을 받게 한다: 서버의 version.txt가 다르면 그 버전 주소로 한 번 옮긴다 */
   try{
     fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){

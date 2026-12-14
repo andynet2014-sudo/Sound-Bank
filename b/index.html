@@ -19,6 +19,7 @@ button{cursor:pointer}
 .topic{flex:1;min-width:0;font-size:12.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .topic b{color:var(--ink);font-weight:600}
 .ghost{background:none;border:1px solid var(--line);border-radius:8px;padding:3px 8px;font-size:12px;color:var(--mute);white-space:nowrap}
+.ver{font-size:10px;color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
 .panel{padding:10px 12px;background:var(--card);border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:7px;max-height:70%;overflow-y:auto}
 .panel label{font-size:12px;color:var(--mute);display:flex;flex-direction:column;gap:3px}
 .panel input,.panel select{border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:5px 8px;font-size:16px;min-width:0}
@@ -72,6 +73,7 @@ button{cursor:pointer}
 <header class="top">
   <div class="topic" id="topic">지금 화제: <b>아직 없음</b></div>
   <button class="ghost" id="setBtn" type="button">설정</button>
+  <span class="ver" id="ver"></span>
 </header>
 
 <section class="panel" id="panel" hidden>
@@ -114,7 +116,8 @@ button{cursor:pointer}
   var feed=$('feed'),notice=$('notice'),mic=$('mic'),micLabel=$('micLabel');
   var KEY='jk-live-b-v1',KEY_A='jk-live-safari-v1';
   var DEFAULT_MODEL='claude-haiku-5-5',STT_MODEL='stt-rt-v6',STT_URL='wss://stt-rt.soniox.com/transcribe-websocket';
-  var VERSION='B2';
+  var VERSION='B3';
+  try{document.getElementById('ver').textContent=VERSION}catch(e){}
   try{
     fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){
       t=(t||'').trim();
