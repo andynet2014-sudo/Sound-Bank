@@ -155,7 +155,7 @@ body{background:var(--brand)}
   var feed=$('feed'),notice=$('notice'),mic=$('mic'),micLabel=$('micLabel');
   var KEY='jk-live-b-v1',KEY_A='jk-live-safari-v1';
   var DEFAULT_MODEL='claude-haiku-5-5',STT_MODEL='stt-rt-v6',STT_URL='wss://stt-rt.soniox.com/transcribe-websocket';
-  var VERSION='B10';
+  var VERSION='B11';
   try{
     fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){
       t=(t||'').trim();
@@ -195,20 +195,22 @@ body{background:var(--brand)}
     if(!s.said&&s.lang!=='ko')b.onclick=function(){mine[s.sp]=!mine[s.sp];render();think(false)};
     return b;
   }
+  function gloss(words){
+    var g=el('p','gloss');
+    words.forEach(function(w,k){if(k)g.appendChild(document.createTextNode(' · '));g.appendChild(el('b',null,w.ja));g.appendChild(document.createTextNode((w.yomi&&!badYomi(w.yomi)?'('+w.yomi+')':'')+' '+w.ko))});
+    return g;
+  }
   function rowOf(s,live){
     var me=isMe(s),r=el('article','row'+(me?' mine':'')+(live?' now':''));
     var m=el('div','rmeta');m.appendChild(chip(s));m.appendChild(el('span',null,live?'말하는 중…':s.time));r.appendChild(m);
     if(s.lang==='ko'){            /* 한국어로 한 말: 일본어를 크게 */
       r.appendChild(el('p','orig',s.orig));
       if(s.tr){var mj=el('p','main jp',s.tr);if(s.yomi&&!badYomi(s.yomi))mj.appendChild(el('span','yin me',' ('+s.yomi+')'));r.appendChild(mj)}
+      if(s.words&&s.words.length)r.appendChild(gloss(s.words));
     }else{                        /* 일본어로 한 말: 한국어 뜻을 크게 */
       var o=el('p','orig',s.orig);if(s.jyomi&&!badYomi(s.jyomi))o.appendChild(el('span','yin',' ('+s.jyomi+')'));r.appendChild(o);
       if(s.tr)r.appendChild(el('p','main',s.tr));
-      if(s.words&&s.words.length){
-        var g=el('p','gloss');
-        s.words.forEach(function(w,k){if(k)g.appendChild(document.createTextNode(' · '));g.appendChild(el('b',null,w.ja));g.appendChild(document.createTextNode((w.yomi&&!badYomi(w.yomi)?'('+w.yomi+')':'')+' '+w.ko))});
-        r.appendChild(g);
-      }
+      if(s.words&&s.words.length)r.appendChild(gloss(s.words));
     }
     if(s.asides&&s.asides.length){
       r.appendChild(el('p','aside','↳ '+s.asides.map(function(a){
@@ -339,9 +341,16 @@ body{background:var(--brand)}
   function addYomi(s){
     if(!cfg.apiKey||!s.tr||s.yomi||s.yomiAsked)return;
     s.yomiAsked=true;
-    api({max_tokens:300,tools:[YM],tool_choice:{type:'tool',name:'yomi'},messages:[{role:'user',content:
-      '다음 '+L().name+' 문장의 발음을 한글로만 적어라. 한글, 띄어쓰기, 문장부호만 쓰고 영어 알파벳·한자·가나는 쓰지 마라. 외래어도 그 언어 발음 그대로 한글로 적는다.\n'+s.tr}]
-    }).then(function(data){var v=toolInput(data);if(v&&v.yomi&&!badYomi(v.yomi)){s.yomi=String(v.yomi);render()}}).catch(function(){});
+    api({max_tokens:400,tools:[NOTE],tool_choice:{type:'tool',name:'annotate'},messages:[{role:'user',content:
+      L().name+' 문장: '+s.tr+'\n'
+      +'yomi에는 문장 전체의 한글 발음을 한글로만 적어라(영어 알파벳·한자·가나 금지, 외래어도 그 언어 발음 그대로). words에는 이 문장을 이루는 핵심 단어를 최대 4개 골라, ja는 문장에 나온 표기 그대로, yomi는 그 단어의 한글 발음, ko는 8자 이내의 짧은 뜻으로 적어라. 조사·관사는 빼라.'}]
+    }).then(function(data){
+      var v=toolInput(data);if(!v)return;
+      if(v.yomi&&!badYomi(v.yomi))s.yomi=String(v.yomi);
+      s.words=(Array.isArray(v.words)?v.words:[]).filter(function(w){return w&&typeof w.ja==='string'&&typeof w.ko==='string'}).slice(0,4)
+        .map(function(w){return {ja:w.ja,yomi:String(w.yomi||''),ko:w.ko}});
+      render();
+    }).catch(function(){});
   }
 
   /* ---------- Soniox: 마이크 소리를 보내고 글자를 받는다 ---------- */
