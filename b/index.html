@@ -85,6 +85,7 @@ body{background:var(--brand)}
 .main.jp{font-size:19px;color:var(--ink)}
 .jyomi,.yomi{font-size:12px}
 .gloss{font-size:12px}
+.aside{font-size:12px;color:var(--mute);margin:2px 0 0;overflow-wrap:anywhere}
 .assist{border-top:1px solid var(--line);padding:8px 14px}
 .dock{background:var(--bg);border-top:0;padding:8px 14px calc(10px + env(safe-area-inset-bottom,0px))}
 .mic{border-radius:999px;padding:13px 6px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
@@ -148,7 +149,7 @@ body{background:var(--brand)}
   var feed=$('feed'),notice=$('notice'),mic=$('mic'),micLabel=$('micLabel');
   var KEY='jk-live-b-v1',KEY_A='jk-live-safari-v1';
   var DEFAULT_MODEL='claude-haiku-5-5',STT_MODEL='stt-rt-v6',STT_URL='wss://stt-rt.soniox.com/transcribe-websocket';
-  var VERSION='B5';
+  var VERSION='B6';
   try{document.getElementById('ver').textContent=VERSION}catch(e){}
   try{
     fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){
@@ -202,6 +203,12 @@ body{background:var(--brand)}
         s.words.forEach(function(w,k){if(k)g.appendChild(document.createTextNode(' · '));g.appendChild(el('b',null,w.ja));g.appendChild(document.createTextNode((w.yomi&&!badYomi(w.yomi)?'('+w.yomi+')':'')+' '+w.ko))});
         r.appendChild(g);
       }
+    }
+    if(s.asides&&s.asides.length){
+      r.appendChild(el('p','aside','↳ '+s.asides.map(function(a){
+        var tr=String(a.tr||'').trim();
+        return (a.sp!==s.sp?'화자 '+a.sp+' ':'')+a.orig+(tr?'('+tr+')':'');
+      }).join(' · ')));
     }
     return r;
   }
@@ -343,12 +350,23 @@ body{background:var(--brand)}
     if(!cur)return;
     var s=cur;cur=null;
     if(!s.orig.trim())return;
-    s.closed=true;s.time=now();segs.push(s);if(segs.length>300)segs.splice(0,segs.length-300);
+    if(isFiller(s.orig)){
+      /* 짧은 맞장구는 새 줄로 만들지 않고 바로 앞 줄 끝에 작게 붙인다 */
+      var host=lastSeg(),a={sp:s.sp,orig:s.orig.trim(),tr:s.tr||''};
+      if(host&&!host.said&&Date.now()-(host.at||0)<30000){(host.asides=host.asides||[]).push(a);if(host.asides.length>4)host.asides.shift();sink=a;render()}
+      else sink=a;
+      return;
+    }
+    sink=null;
+    s.closed=true;s.at=Date.now();s.time=now();segs.push(s);if(segs.length>300)segs.splice(0,segs.length-300);
     render();
     if(s.lang==='ko')setTimeout(function(){addYomi(s)},900);
     else{annotate(s);if(!isMe(s))think(false)}
   }
   function lastSeg(){return segs.length?segs[segs.length-1]:null}
+  var sink=null;
+  var FILLER=/^(はい|うん|ううん|ええ|ああ|あ|え|お|おお|へえ|へ|ほう|ふうん|そう|そうそう|そうね|そうだね|そうですね|そっか|そうか|なるほど|ほんと|ほんとに|本当|まじ|マジ|いや|いやいや|ねえ|ね|よし|うわ|すごい|네|넵|응|어|아|예|오|음|그래|맞아|헐|와)+$/;
+  function isFiller(t){var x=String(t||'').replace(/[\s、。，,.!?！？…・ー〜~「」『』]/g,'');return x.length<=2||FILLER.test(x)}
   function onTokens(tokens){
     liveOrig='';liveTr='';
     for(var i=0;i<tokens.length;i++){
@@ -356,13 +374,13 @@ body{background:var(--brand)}
       if(!t.is_final){if(tr)liveTr+=text;else if(text!=='<end>'&&text!=='<fin>'){liveOrig+=text;if(t.speaker)liveSp=String(t.speaker)}continue}
       if(text==='<end>'||text==='<fin>'){closeCur();continue}
       if(tr){
-        var target=cur&&cur.orig?cur:lastSeg();
+        var target=cur&&cur.orig?cur:(sink||lastSeg());
         if(target&&!target.said){target.tr+=text;if(target.closed&&target.lang==='ko'){target.yomiAsked=false;target.yomi='';clearTimeout(target.yt);target.yt=setTimeout(function(x){return function(){addYomi(x)}}(target),900)}}
         continue;
       }
       var sp=String(t.speaker||'?');
       if(cur&&cur.orig&&cur.sp!==sp)closeCur();
-      if(!cur)cur={id:++seq,time:now(),sp:sp,lang:t.language||'',orig:'',tr:''};
+      if(!cur){cur={id:++seq,time:now(),sp:sp,lang:t.language||'',orig:'',tr:''};sink=null}
       cur.orig+=text;if(t.language)cur.lang=t.language;
     }
     clearTimeout(idleTimer);
