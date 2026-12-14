@@ -85,6 +85,8 @@ body{background:var(--brand)}
 .main.jp{font-size:19px;color:var(--ink)}
 .jyomi,.yomi{font-size:12px}
 .gloss{font-size:12px}
+.yin{font-family:var(--kr);font-size:12.5px;font-weight:400;color:var(--ai)}
+.yin.me{color:var(--me)}
 .aside{font-size:12px;color:var(--mute);margin:2px 0 0;overflow-wrap:anywhere}
 .assist{border-top:1px solid var(--line);padding:8px 14px}
 .dock{background:var(--bg);border-top:0;padding:8px 14px calc(10px + env(safe-area-inset-bottom,0px))}
@@ -149,7 +151,7 @@ body{background:var(--brand)}
   var feed=$('feed'),notice=$('notice'),mic=$('mic'),micLabel=$('micLabel');
   var KEY='jk-live-b-v1',KEY_A='jk-live-safari-v1';
   var DEFAULT_MODEL='claude-haiku-5-5',STT_MODEL='stt-rt-v6',STT_URL='wss://stt-rt.soniox.com/transcribe-websocket';
-  var VERSION='B6';
+  var VERSION='B7';
   try{document.getElementById('ver').textContent=VERSION}catch(e){}
   try{
     fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){
@@ -192,11 +194,9 @@ body{background:var(--brand)}
     var m=el('div','rmeta');m.appendChild(chip(s));m.appendChild(el('span',null,live?'말하는 중…':s.time));r.appendChild(m);
     if(s.lang==='ko'){            /* 한국어로 한 말: 일본어를 크게 */
       r.appendChild(el('p','orig',s.orig));
-      if(s.tr)r.appendChild(el('p','main jp',s.tr));
-      if(s.yomi&&!badYomi(s.yomi))r.appendChild(el('p','yomi',s.yomi));
+      if(s.tr){var mj=el('p','main jp',s.tr);if(s.yomi&&!badYomi(s.yomi))mj.appendChild(el('span','yin me',' ('+s.yomi+')'));r.appendChild(mj)}
     }else{                        /* 일본어로 한 말: 한국어 뜻을 크게 */
-      r.appendChild(el('p','orig',s.orig));
-      if(s.jyomi&&!badYomi(s.jyomi))r.appendChild(el('p','jyomi',s.jyomi));
+      var o=el('p','orig',s.orig);if(s.jyomi&&!badYomi(s.jyomi))o.appendChild(el('span','yin',' ('+s.jyomi+')'));r.appendChild(o);
       if(s.tr)r.appendChild(el('p','main',s.tr));
       if(s.words&&s.words.length){
         var g=el('p','gloss');
