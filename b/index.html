@@ -155,7 +155,7 @@ body{background:var(--brand)}
   var feed=$('feed'),notice=$('notice'),mic=$('mic'),micLabel=$('micLabel');
   var KEY='jk-live-b-v1',KEY_A='jk-live-safari-v1';
   var DEFAULT_MODEL='claude-haiku-5-5',STT_MODEL='stt-rt-v6',STT_URL='wss://stt-rt.soniox.com/transcribe-websocket';
-  var VERSION='B9';
+  var VERSION='B10';
   try{
     fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){
       t=(t||'').trim();
@@ -378,7 +378,7 @@ body{background:var(--brand)}
   function lastSeg(){return segs.length?segs[segs.length-1]:null}
   var sink=null;
   var FILLER=/^(はい|うん|ううん|ええ|ああ|あ|え|お|おお|へえ|へ|ほう|ふうん|そう|そうそう|そうね|そうだね|そうですね|そっか|そうか|なるほど|ほんと|ほんとに|本当|まじ|マジ|いや|いやいや|ねえ|ね|よし|うわ|すごい|네|넵|응|어|아|예|오|음|그래|맞아|헐|와|yeah|yes|yep|yup|ok|okay|uh|um|hmm|mhm|oh|ah|wow|right|sure|no|nope|really|cool|nice|haha|i see)+$/i;
-  function isFiller(t){var x=String(t||'').replace(/[\s、。，,.!?！？…・ー〜~「」『』]/g,'');return x.length<=2||FILLER.test(x)}
+  function isFiller(t){var x=String(t||'').replace(/[\s、。，,.!?！？…・ー〜~「」『』]/g,'');return x.length<=1||FILLER.test(x)}
   function onTokens(tokens){
     liveOrig='';liveTr='';
     for(var i=0;i<tokens.length;i++){
