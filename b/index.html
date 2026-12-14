@@ -118,6 +118,9 @@ body{background:var(--brand)}
   <label>Anthropic API 키 (답변 추천)
     <input id="apiKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-...">
   </label>
+  <label>상대 언어
+    <select id="lang"><option value="ja">일본어</option><option value="en">영어</option></select>
+  </label>
   <label>답변 추천 모델
     <input id="model" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
   </label>
@@ -151,8 +154,7 @@ body{background:var(--brand)}
   var feed=$('feed'),notice=$('notice'),mic=$('mic'),micLabel=$('micLabel');
   var KEY='jk-live-b-v1',KEY_A='jk-live-safari-v1';
   var DEFAULT_MODEL='claude-haiku-5-5',STT_MODEL='stt-rt-v6',STT_URL='wss://stt-rt.soniox.com/transcribe-websocket';
-  var VERSION='B7';
-  try{document.getElementById('ver').textContent=VERSION}catch(e){}
+  var VERSION='B8';
   try{
     fetch('version.txt?t='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():''}).then(function(t){
       t=(t||'').trim();
@@ -160,7 +162,10 @@ body{background:var(--brand)}
     }).catch(function(){});
   }catch(e){}
 
-  var cfg={sonioxKey:'',apiKey:'',model:DEFAULT_MODEL,situation:'',tone:'',hideAssist:false};
+  var LANGS={ja:{code:'ja',name:'일본어',where:'일본에 온',tone:'정중하지만 딱딱하지 않은 です・ます체',tag:'JA'},en:{code:'en',name:'영어',where:'영어권 나라에 온',tone:'친근하고 예의 있는 쉬운 영어',tag:'EN'}};
+  function L(){return LANGS[cfg.lang]||LANGS.ja}
+  function showVer(){try{document.getElementById('ver').textContent=VERSION+' · '+L().tag}catch(e){}}
+  var cfg={sonioxKey:'',apiKey:'',model:DEFAULT_MODEL,situation:'',tone:'',hideAssist:false,lang:'ja'};
   var segs=[],cur=null,liveOrig='',liveTr='',liveSp='?',mine={},assist=null,seq=0;
 
   /* ---------- 저장 ---------- */
@@ -172,7 +177,7 @@ body{background:var(--brand)}
       if(!cfg.apiKey){var a=JSON.parse(localStorage.getItem(KEY_A)||'null');if(a&&a.cfg&&a.cfg.apiKey)cfg.apiKey=a.cfg.apiKey}
     }catch(e){}
     cfg.apiKey=clean(cfg.apiKey);cfg.sonioxKey=clean(cfg.sonioxKey);
-    $('sonioxKey').value=cfg.sonioxKey;$('apiKey').value=cfg.apiKey;$('model').value=cfg.model||DEFAULT_MODEL;
+    $('sonioxKey').value=cfg.sonioxKey;$('apiKey').value=cfg.apiKey;$('model').value=cfg.model||DEFAULT_MODEL;$('lang').value=cfg.lang==='en'?'en':'ja';
   }
   function save(){try{localStorage.setItem(KEY,JSON.stringify({cfg:cfg}))}catch(e){}}
   function pad(n){return ('0'+n).slice(-2)}
@@ -240,7 +245,7 @@ body{background:var(--brand)}
       if(r.ko)b.appendChild(el('small',null,r.ko));
       b.onclick=function(){            /* 실제로 한 말로 표시: 다음 추천의 맥락에 들어간다 */
         if(r.said)return;r.said=true;
-        segs.push({id:++seq,time:now(),sp:'나',lang:'ja',orig:r.ja,tr:r.ko,said:true,closed:true});
+        segs.push({id:++seq,time:now(),sp:'나',lang:L().code,orig:r.ja,tr:r.ko,said:true,closed:true});
         render();drawAssist();
       };
       box.appendChild(b);
@@ -263,13 +268,13 @@ body{background:var(--brand)}
   function toolInput(data){
     var b=data.content||[];for(var i=0;i<b.length;i++)if(b[i].type==='tool_use'&&b[i].input)return b[i].input;return null;
   }
-  var ASSIST={name:'assist',description:'주변 대화의 맥락을 정리하고 내가 지금 할 수 있는 일본어 말을 제안한다.',input_schema:{type:'object',properties:{
+  var ASSIST={name:'assist',description:'주변 대화의 맥락을 정리하고 내가 지금 할 수 있는 외국어 말을 제안한다.',input_schema:{type:'object',properties:{
     topic:{type:'string',description:'지금 대화의 화제를 한국어 15자 이내로'},
     to_me:{type:'boolean',description:'가장 최근 말이 나에게 건넨 말이나 질문으로 보이면 true'},
     ask:{type:'string',description:'to_me가 true일 때 그 말의 요지를 한국어 20자 이내로, 아니면 빈 문자열'},
     replies:{type:'array',items:{type:'object',properties:{
-      ja:{type:'string',description:'내가 말할 일본어'},
-      yomi:{type:'string',description:'한글 발음 표기. 한글만 쓴다(영어 알파벳·한자·가나 금지, 외래어도 일본어 발음대로 한글로)'},
+      ja:{type:'string',description:'내가 말할 외국어(상대 언어) 문장'},
+      yomi:{type:'string',description:'한글 발음 표기. 한글만 쓴다(영어 알파벳·한자·가나 금지, 외국어 발음을 그대로 한글로)'},
       ko:{type:'string',description:'한국어 뜻'}},required:['ja','yomi','ko']}}},required:['topic','to_me','ask','replies']}};
   var thinking=false,dirty=false,forceNext=false,thinkTimer=null,lastThink=0,blockedUntil=0;
   function think(force){
@@ -280,7 +285,7 @@ body{background:var(--brand)}
   }
   function transcript(){
     return segs.slice(-14).map(function(s){
-      return '['+(isMe(s)?'나':'화자 '+s.sp)+'] '+(s.lang==='ko'?s.orig+(s.tr?' (일본어로: '+s.tr+')':''):s.orig+(s.tr?' (뜻: '+s.tr+')':''));
+      return '['+(isMe(s)?'나':'화자 '+s.sp)+'] '+(s.lang==='ko'?s.orig+(s.tr?' ('+L().name+'로: '+s.tr+')':''):s.orig+(s.tr?' (뜻: '+s.tr+')':''));
     }).join('\n');
   }
   function runThink(){
@@ -290,11 +295,11 @@ body{background:var(--brand)}
     var forced=forceNext;forceNext=false;
     $('astate').textContent='갱신 중';
     api({max_tokens:600,tools:[ASSIST],tool_choice:{type:'tool',name:'assist'},messages:[{role:'user',content:
-      '나는 일본에 온 한국인이고 일본어가 서툴다. 아래는 내 주변에서 들리는 대화를 음성 인식한 기록이다(시끄러운 곳이라 인식 오류와 화자 뒤섞임이 있을 수 있으니 문맥으로 보정하라). [나]는 내가 한 말이다.\n'
-      +'상황: 술집이나 식당 같은 곳에서 주변 사람들과 어울리는 중\n내 말투: 정중하지만 딱딱하지 않은 です・ます체\n\n'
+      '나는 '+L().where+' 한국인이고 '+L().name+'가 서툴다. 아래는 내 주변에서 들리는 대화를 음성 인식한 기록이다(시끄러운 곳이라 인식 오류와 화자 뒤섞임이 있을 수 있으니 문맥으로 보정하라). [나]는 내가 한 말이다.\n'
+      +'상황: 술집이나 식당 같은 곳에서 주변 사람들과 어울리는 중\n내 말투: '+L().tone+'\n\n'
       +'대화 기록(아래로 갈수록 최근):\n'+transcript()+'\n\n'
       +(forced?'가장 최근의 다른 사람 말은 나에게 한 말이다. to_me를 true로 하고 그 말에 대한 답을 제안하라.\n':'[나]가 아닌 사람의 가장 최근 말이 나에게 건넨 말이나 질문인지 판단하라(한국, 여행, 외국인, 맛·술 권유, 어디서 왔는지 같은 화제나 2인칭 질문이면 가능성이 높다).\n')
-      +'replies는 정확히 2개. 평소에는 첫째는 지금 흐름에 바로 끼어들 수 있는 짧은 맞장구, 둘째는 대화를 이어가는 한두 문장으로 하라. 나에게 한 말이면 첫째는 그 말에 대한 짧고 직접적인 답, 둘째는 답에 한 문장을 덧붙여 대화를 이어가는 말로 하라. 모두 쉬운 일본어로 짧게.'}]
+      +'replies는 정확히 2개. 평소에는 첫째는 지금 흐름에 바로 끼어들 수 있는 짧은 맞장구, 둘째는 대화를 이어가는 한두 문장으로 하라. 나에게 한 말이면 첫째는 그 말에 대한 짧고 직접적인 답, 둘째는 답에 한 문장을 덧붙여 대화를 이어가는 말로 하라. 모두 쉬운 '+L().name+'로 짧게.'}]
     }).then(function(data){
       var v=toolInput(data);if(!v)return;
       var list=(Array.isArray(v.replies)?v.replies:[]).filter(function(r){return r&&typeof r.ja==='string'}).slice(0,2)
@@ -310,16 +315,16 @@ body{background:var(--brand)}
     }).then(function(){thinking=false;if(dirty||forceNext)think(forceNext)});
   }
   /* 다른 사람의 일본어: A처럼 한글 발음과 핵심 단어 풀이를 붙인다 */
-  var NOTE={name:'annotate',description:'일본어 문장의 한글 발음과 핵심 단어 뜻을 적는다.',input_schema:{type:'object',properties:{
-    yomi:{type:'string',description:'문장 전체의 한글 발음 표기. 한글만 쓴다(영어 알파벳·한자·가나 금지, 외래어도 일본어 발음대로 한글로)'},
+  var NOTE={name:'annotate',description:'외국어 문장의 한글 발음과 핵심 단어 뜻을 적는다.',input_schema:{type:'object',properties:{
+    yomi:{type:'string',description:'문장 전체의 한글 발음 표기. 한글만 쓴다(영어 알파벳·한자·가나 금지, 외국어 발음을 그대로 한글로)'},
     words:{type:'array',items:{type:'object',properties:{ja:{type:'string',description:'문장에 나온 단어(원문 표기)'},yomi:{type:'string',description:'그 단어의 한글 발음(한글만)'},ko:{type:'string',description:'짧은 한국어 뜻'}},required:['ja','yomi','ko']}}},required:['yomi','words']}};
   var noting=0;
   function annotate(s){
     if(!cfg.apiKey||s.noted||noting>=3||s.orig.trim().length<3)return;
     s.noted=true;noting++;
     api({max_tokens:400,tools:[NOTE],tool_choice:{type:'tool',name:'annotate'},messages:[{role:'user',content:
-      '일본어 문장(음성 인식 텍스트): '+s.orig+'\n'
-      +'yomi에는 문장 전체의 한글 발음을 적어라. words에는 뜻을 알아야 문장이 이해되는 핵심 단어만 최대 4개 골라, ja는 문장에 나온 표기 그대로, yomi는 그 단어의 한글 발음, ko는 8자 이내의 짧은 뜻으로 적어라. 조사와 아주 쉬운 인사말은 빼라.'}]
+      ((LANGS[s.lang]||L()).name)+' 문장(음성 인식 텍스트): '+s.orig+'\n'
+      +'yomi에는 문장 전체의 한글 발음을 적어라. words에는 뜻을 알아야 문장이 이해되는 핵심 단어만 최대 4개 골라, ja는 문장에 나온 표기 그대로, yomi는 그 단어의 한글 발음, ko는 8자 이내의 짧은 뜻으로 적어라. 조사·관사와 아주 쉬운 인사말은 빼라.'}]
     }).then(function(data){
       var v=toolInput(data);if(!v)return;
       s.jyomi=String(v.yomi||'');
@@ -329,12 +334,12 @@ body{background:var(--brand)}
     }).catch(function(){}).then(function(){noting--});
   }
   /* 내가 한국어로 한 말: 번역된 일본어의 한글 발음을 붙인다 */
-  var YM={name:'yomi',description:'일본어 문장의 한글 발음을 적는다.',input_schema:{type:'object',properties:{yomi:{type:'string',description:'한글로만 적은 발음'}},required:['yomi']}};
+  var YM={name:'yomi',description:'외국어 문장의 한글 발음을 적는다.',input_schema:{type:'object',properties:{yomi:{type:'string',description:'한글로만 적은 발음'}},required:['yomi']}};
   function addYomi(s){
     if(!cfg.apiKey||!s.tr||s.yomi||s.yomiAsked)return;
     s.yomiAsked=true;
     api({max_tokens:300,tools:[YM],tool_choice:{type:'tool',name:'yomi'},messages:[{role:'user',content:
-      '다음 일본어 문장의 발음을 한글로만 적어라. 한글, 띄어쓰기, 문장부호만 쓰고 영어 알파벳·한자·가나는 쓰지 마라. 외래어도 일본어 발음 그대로 한글로 적는다.\n'+s.tr}]
+      '다음 '+L().name+' 문장의 발음을 한글로만 적어라. 한글, 띄어쓰기, 문장부호만 쓰고 영어 알파벳·한자·가나는 쓰지 마라. 외래어도 그 언어 발음 그대로 한글로 적는다.\n'+s.tr}]
     }).then(function(data){var v=toolInput(data);if(v&&v.yomi&&!badYomi(v.yomi)){s.yomi=String(v.yomi);render()}}).catch(function(){});
   }
 
@@ -365,7 +370,7 @@ body{background:var(--brand)}
   }
   function lastSeg(){return segs.length?segs[segs.length-1]:null}
   var sink=null;
-  var FILLER=/^(はい|うん|ううん|ええ|ああ|あ|え|お|おお|へえ|へ|ほう|ふうん|そう|そうそう|そうね|そうだね|そうですね|そっか|そうか|なるほど|ほんと|ほんとに|本当|まじ|マジ|いや|いやいや|ねえ|ね|よし|うわ|すごい|네|넵|응|어|아|예|오|음|그래|맞아|헐|와)+$/;
+  var FILLER=/^(はい|うん|ううん|ええ|ああ|あ|え|お|おお|へえ|へ|ほう|ふうん|そう|そうそう|そうね|そうだね|そうですね|そっか|そうか|なるほど|ほんと|ほんとに|本当|まじ|マジ|いや|いやいや|ねえ|ね|よし|うわ|すごい|네|넵|응|어|아|예|오|음|그래|맞아|헐|와|yeah|yes|yep|yup|ok|okay|uh|um|hmm|mhm|oh|ah|wow|right|sure|no|nope|really|cool|nice|haha|i see)+$/i;
   function isFiller(t){var x=String(t||'').replace(/[\s、。，,.!?！？…・ー〜~「」『』]/g,'');return x.length<=2||FILLER.test(x)}
   function onTokens(tokens){
     liveOrig='';liveTr='';
@@ -396,8 +401,8 @@ body{background:var(--brand)}
     var mine_ws=ws;
     ws.onopen=function(){
       var c={model:STT_MODEL,audio_format:'pcm_s16le',sample_rate:16000,num_channels:1,
-        language_hints:['ja','ko'],enable_speaker_diarization:true,enable_language_identification:true,enable_endpoint_detection:true,
-        translation:{type:'two_way',language_a:'ja',language_b:'ko'}};
+        language_hints:[L().code,'ko'],enable_speaker_diarization:true,enable_language_identification:true,enable_endpoint_detection:true,
+        translation:{type:'two_way',language_a:L().code,language_b:'ko'}};
       if(legacyAuth)c.api_key=cfg.sonioxKey;
       ws.send(JSON.stringify(c));wsOpen=true;setMic();
       notice.textContent='듣는 중입니다. 화면을 켜 둔 동안 계속 받아 적습니다.';
@@ -506,6 +511,8 @@ body{background:var(--brand)}
   $('saveSet').onclick=function(){
     cfg.sonioxKey=clean($('sonioxKey').value);cfg.apiKey=clean($('apiKey').value);$('sonioxKey').value=cfg.sonioxKey;$('apiKey').value=cfg.apiKey;
     cfg.model=$('model').value.trim()||DEFAULT_MODEL;
+    var newLang=$('lang').value==='en'?'en':'ja',langChanged=newLang!==cfg.lang;cfg.lang=newLang;showVer();
+    if(langChanged&&want){stop('상대 언어를 '+L().name+'로 바꿨습니다. 계속 듣기를 다시 눌러 주세요.');save();$('panel').hidden=true;return}
     save();$('panel').hidden=true;legacyAuth=false;
     notice.textContent=cfg.apiKey&&cfg.apiKey.indexOf('sk-ant-')!==0?'저장했습니다. 다만 Anthropic 키가 sk-ant- 로 시작하지 않습니다.':'설정을 저장했습니다.';
   };
@@ -523,7 +530,7 @@ body{background:var(--brand)}
     armed=false;btn.textContent='지우기';segs=[];cur=null;assist=null;mine={};render();drawAssist();
   };
 
-  load();draw();drawAssist();
+  load();showVer();draw();drawAssist();
   if(framed)notice.textContent='지금은 Claude 화면 안에서 열려 있어 마이크가 막혀 있습니다. 사파리에서 github.io 주소로 직접 열어 주세요.';
   else if(location.protocol!=='https:'&&location.hostname!=='localhost')notice.textContent='마이크는 https 주소에서만 켜집니다.';
   else if(!cfg.sonioxKey){notice.textContent='처음이면 설정에서 Soniox 키를 넣어 주세요. ('+VERSION+')';$('panel').hidden=false}
